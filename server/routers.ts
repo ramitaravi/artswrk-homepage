@@ -2097,7 +2097,7 @@ export const appRouter = router({
       const [bmRes, baRes, pmRes, paRes] = await Promise.all([
         stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_BASIC.legacyMonthly.priceId, status: "all", limit: 100, expand: ["data.customer"] }),
         stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_BASIC.annual.priceId,  status: "all", limit: 100, expand: ["data.customer"] }),
-        stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_PRO.legacyMonthly.priceId,   status: "all", limit: 100, expand: ["data.customer"] }),
+        stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_PRO.monthly.priceId,   status: "all", limit: 100, expand: ["data.customer"] }),
         stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_PRO.annual.priceId,    status: "all", limit: 100, expand: ["data.customer"] }),
       ]);
 
@@ -5448,11 +5448,14 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           const price = await stripe.prices.retrieve(priceId);
           const amount = price.unit_amount ?? 0;
           const currency = price.currency ?? "usd";
+          // Whole dollars stay clean ("$110"), but a price with real cents
+          // must keep them — rounding turned PRO monthly's $10.99 into "$11".
+          const hasCents = amount % 100 !== 0;
           const dollars = (amount / 100).toLocaleString("en-US", {
             style: "currency",
             currency: currency.toUpperCase(),
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0,
+            minimumFractionDigits: hasCents ? 2 : 0,
+            maximumFractionDigits: hasCents ? 2 : 0,
           });
           return { dollars, amount, currency };
         } catch {
@@ -5460,11 +5463,11 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
         }
       }
 
-      // Annual-only for both plans as of 2026-08-28 — monthly is no longer
-      // offered to new signups, so it's intentionally not fetched here.
-      const [basicAnnual, proAnnual] = await Promise.all([
+      // Basic is annual-only. PRO offers both again as of 2026-11-25.
+      const [basicAnnual, proAnnual, proMonthly] = await Promise.all([
         fetchPrice(STRIPE_PRODUCTS.ARTIST_BASIC.annual.priceId),
         fetchPrice(STRIPE_PRODUCTS.ARTIST_PRO.annual.priceId),
+        fetchPrice(STRIPE_PRODUCTS.ARTIST_PRO.monthly.priceId),
       ]);
 
       return {
@@ -5473,7 +5476,11 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
         },
         pro: {
           annual: proAnnual,
+          monthly: proMonthly,
+          // Annual-only perk. The UI reads this to decide whether to show
+          // "7-day free trial" against a given interval.
           trialDays: STRIPE_PRODUCTS.ARTIST_PRO.annual.trialPeriodDays ?? 0,
+          monthlyTrialDays: STRIPE_PRODUCTS.ARTIST_PRO.monthly.trialPeriodDays ?? 0,
         },
       };
     }),
@@ -5499,13 +5506,16 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
       }),
 
     /**
-     * Create a Stripe Checkout session for the artist PRO plan — annual-only,
-     * includes the free trial (see STRIPE_PRODUCTS.ARTIST_PRO.annual.trialPeriodDays).
+     * Create a Stripe Checkout session for the artist PRO plan.
+     * $110/yr (with the 7-day trial) or $10.99/mo (no trial). Annual is the
+     * default when no interval is given, so every pre-existing caller keeps
+     * the behaviour it had before monthly came back on 2026-11-25.
      */
     createProCheckout: protectedProcedure
       .input(z.object({
         origin: z.string().url(),
         returnPath: z.string().optional(),
+        interval: z.enum(["month", "year"]).default("year"),
       }))
       .mutation(async ({ input, ctx }) => {
         const info = await getArtistSubscriptionInfo(ctx.user.id);
@@ -5515,6 +5525,7 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           origin: input.origin,
           stripeCustomerId: info?.stripeCustomerId ?? null,
           returnPath: input.returnPath,
+          interval: input.interval,
         });
         return { url, sessionId };
       }),

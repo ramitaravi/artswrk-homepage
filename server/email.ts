@@ -351,8 +351,9 @@ export async function sendSimpleEmail({
 // ─── Artist Welcome Email ─────────────────────────────────────────────────────
 /**
  * A1 — Artist welcome. Restyled onto the shared shell; copy preserved, with the
- * pricing paragraph corrected — PRO is $110/yr annual-only with a 7-day trial,
- * the $10.99/mo plan having been discontinued 2026-08-28.
+ * pricing paragraph kept in step with the plans actually on sale: PRO is
+ * $110/yr with a 7-day trial, or $10.99/mo with no trial (monthly was
+ * withdrawn 2026-08-28 and brought back 2026-11-25).
  */
 export async function sendArtistWelcomeEmail({
   to, firstName, claimUrl,
@@ -392,7 +393,7 @@ export async function sendArtistWelcomeEmail({
       step("\u{1F50D}", "Browse jobs",
            "Hundreds of jobs, from creative work to side jobs. Something new is posted every day.") +
       step("\u{1F4B3}", "Choose your plan",
-           "Basic ($30/year) or PRO ($110/year \u2014 annual only, starting with a 7-day free trial). No commission on anything you earn, ever \u2014 discuss your rate freely with clients. The average Basic booking is $250; on PRO it\u2019s $500+. One booking pays the year off."),
+           "Basic ($30/year) or PRO ($110/year, starting with a 7-day free trial \u2014 or $10.99/month, cancel anytime). No commission on anything you earn, ever \u2014 discuss your rate freely with clients. The average Basic booking is $250; on PRO it\u2019s $500+. One booking pays the year off."),
     ctaText: claimUrl ? "Create Your Password" : "Go to My Dashboard",
     ctaUrl: claimUrl ?? APP_URL + "/app",
     footerNote: 'Questions? Email <a href="mailto:contact@artswrk.com" style="color:#ec008c;font-weight:600;">contact@artswrk.com</a> \u2014 we\u2019re happy to help, or to hear feedback.<br><br>Best,<br>Nick &amp; Rami<br>Co-Founders, Artswrk',
@@ -829,15 +830,19 @@ export async function sendClientPayArtistEmail(data: {
  * founder. Copy below is the approved rewrite.
  */
 export async function sendProWelcomeEmail({
-  to, firstName,
-}: { to: string; firstName: string }): Promise<boolean> {
+  to, firstName, interval = "year",
+}: { to: string; firstName: string; interval?: "month" | "year" }): Promise<boolean> {
+  // PRO sells at $110/yr or $10.99/mo. Defaulting to "year" keeps the old
+  // wording for any caller that doesn't say, but a monthly subscriber must
+  // never be told they paid for the year.
+  const priceLine = interval === "month" ? "$10.99 a month" : "$110 for the year";
   const html = renderEmailShell({
     accent: "artist",
     headline: "Welcome to Artswrk PRO \u{1F48E}",
     preheader: "Jobs PRO and the Benefits Portal are unlocked.",
     bodyHtml:
       para("Hey " + b(firstName) + ",") +
-      para("Welcome to PRO — " + b("$110 for the year") + ", unlimited jobs, zero commission. What you and the client agree on is what you earn, so discuss your rate freely.") +
+      para("Welcome to PRO — " + b(priceLine) + ", unlimited jobs, zero commission. What you and the client agree on is what you earn, so discuss your rate freely.") +
       para("Here's what you just unlocked:") +
       para(b("1. Jobs PRO") + " — the highest-value jobs on Artswrk ($500+ average booking), direct client messaging, and priority placement.") +
       para(b("2. The Benefits Portal") + " — exclusive offers from vetted organizations: 1:1 health insurance and sick pay consults, plus discounts built for freelance artists.") +

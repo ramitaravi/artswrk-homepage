@@ -20,8 +20,10 @@
  * blockers kill, so the tab is opened synchronously during the click and
  * pointed at the URL when it arrives — see lib/openCheckoutTab.ts.
  *
- * PRO is annual-only. The pricing source of truth is explicit that no monthly
- * PRO exists; don't add an interval for artists.
+ * PRO takes an interval again as of 2026-11-25: $110/yr (7-day trial) or
+ * $10.99/mo (no trial). It defaults to "year" everywhere, so a CTA that
+ * doesn't offer the choice still sends people to the annual plan. Basic is
+ * still annual-only and ignores the interval entirely.
  */
 import { useRef } from "react";
 import { trpc } from "@/lib/trpc";
@@ -34,7 +36,11 @@ export interface UpgradeRequest {
   audience: UpgradeAudience;
   /** Artist only. Defaults to "pro"; "basic" is the $30/yr apply-only unlock. */
   tier?: "basic" | "pro";
-  /** Client only. Premium is $65/mo or $650/yr; artists have no interval. */
+  /**
+   * Billing interval, defaulting to the annual plan on both sides.
+   * Client Premium is $65/mo or $650/yr. Artist PRO is $110/yr or $10.99/mo —
+   * ignored for Basic, which is annual-only.
+   */
   interval?: "month" | "year";
   /** Where Stripe returns them. Defaults to the page they left. */
   returnPath?: string;
@@ -88,7 +94,7 @@ export function useUpgrade() {
     if (req.audience === "artist") {
       const returnPath = req.returnPath ?? window.location.pathname + window.location.search;
       if (req.tier === "basic") artistBasicCheckout.mutate({ origin, returnPath });
-      else artistProCheckout.mutate({ origin, returnPath });
+      else artistProCheckout.mutate({ origin, returnPath, interval: req.interval ?? "year" });
     } else {
       clientCheckout.mutate({
         origin,

@@ -253,16 +253,16 @@ export async function createBoostCheckoutSession(
  * Uses the existing Stripe product/price IDs.
  */
 export async function createArtistProCheckoutSession(
-  opts: CreateCheckoutOptions & { returnPath?: string }
+  opts: CreateCheckoutOptions & { returnPath?: string; interval?: "month" | "year" }
 ): Promise<{ url: string; sessionId: string }> {
   const stripe = getStripe();
   const { ARTIST_PRO } = await import("./stripe-products").then(m => ({ ARTIST_PRO: m.STRIPE_PRODUCTS.ARTIST_PRO }));
 
-  // Annual-only as of 2026-08-28 — the $10.99/mo plan is discontinued for
-  // new signups. Existing monthly subscribers are grandfathered and
-  // untouched (ARTIST_PRO.legacyMonthly still exists for admin reporting,
-  // but no new checkout should ever reference it).
-  const priceId = ARTIST_PRO.annual.priceId;
+  // Monthly came back 2026-11-25. Annual stays the default for every caller
+  // that doesn't name an interval, so an older call site can't silently start
+  // billing people monthly.
+  const plan = opts.interval === "month" ? ARTIST_PRO.monthly : ARTIST_PRO.annual;
+  const priceId = plan.priceId;
 
   const successPath = opts.returnPath ?? "/app";
   const separator = successPath.includes("?") ? "&" : "?";
@@ -270,8 +270,10 @@ export async function createArtistProCheckoutSession(
   const sessionParams: Stripe.Checkout.SessionCreateParams = {
     mode: "subscription",
     line_items: [{ price: priceId, quantity: 1 }],
-    subscription_data: ARTIST_PRO.annual.trialPeriodDays
-      ? { trial_period_days: ARTIST_PRO.annual.trialPeriodDays }
+    // Trial is annual-only, so monthly's trialPeriodDays of 0 falls through
+    // to undefined here and Stripe charges immediately.
+    subscription_data: plan.trialPeriodDays
+      ? { trial_period_days: plan.trialPeriodDays }
       : undefined,
     success_url: `${opts.origin}${successPath}${separator}plan=pro&session_id={CHECKOUT_SESSION_ID}`,
     // Back where they started, not a settings page they never asked for.
@@ -282,7 +284,7 @@ export async function createArtistProCheckoutSession(
       user_id: opts.userId?.toString() ?? "",
       customer_email: opts.email ?? "",
       type: "artist_pro_subscription",
-      interval: "year",
+      interval: plan.interval,
     },
   };
 
