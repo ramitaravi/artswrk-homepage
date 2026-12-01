@@ -6928,6 +6928,10 @@ function JobAlertsSwitch() {
   const setEnabled = trpc.admin.setJobAlertEnabled.useMutation({
     onSuccess: () => { setConfirming(false); utils.admin.getJobAlertStatus.invalidate(); },
   });
+  const [wideningReach, setWideningReach] = useState(false);
+  const setAudience = trpc.admin.setProAudience.useMutation({
+    onSuccess: () => { setWideningReach(false); utils.admin.getJobAlertStatus.invalidate(); },
+  });
 
   if (isLoading || !data) {
     return <div className="rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-400">Loading job alert status…</div>;
@@ -7009,6 +7013,83 @@ function JobAlertsSwitch() {
             Turning this on means the next 1pm run emails every artist who matches them, and any
             job posted within 48 hours of its start goes out immediately.
             {data.allowlist.length === 0 && " No allowlist is set, so these go to real artists."}
+          </div>
+        )}
+      </div>
+
+      {/* PRO jobs go to the whole artist list, so how far "the whole list" goes
+          is a decision in its own right, not a detail of the master switch. */}
+      <div className="border-t border-gray-100 px-6 py-5">
+        <div className="flex items-start justify-between gap-6 flex-wrap">
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-[#111] mb-1">
+              PRO jobs reach{" "}
+              {data.proAudience === "proven"
+                ? `${data.proReachProven.toLocaleString()} artists`
+                : `all ${data.proReachAll.toLocaleString()} artists`}
+            </h3>
+            <p className="text-sm text-gray-500 max-w-xl leading-relaxed">
+              {data.proAudience === "proven" ? (
+                <>
+                  Only artists who have received an email from us before. This holds back{" "}
+                  <b>{(data.proReachAll - data.proReachProven).toLocaleString()}</b> addresses that
+                  have never been successfully emailed — mostly accounts migrated from Bubble, and
+                  mostly Gmail. Sending to all of them at once risks a bounce spike that would slow
+                  delivery of every Artswrk email, booking confirmations included.
+                </>
+              ) : (
+                <>
+                  Every eligible artist, including{" "}
+                  <b>{(data.proReachAll - data.proReachProven).toLocaleString()}</b> who have never
+                  been successfully emailed. Watch bounce and complaint rates after the next PRO
+                  send; bounces are suppressed automatically, but a spike affects all Artswrk email.
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex-shrink-0">
+            {data.proAudience === "all" ? (
+              <button
+                onClick={() => setAudience.mutate({ audience: "proven" })}
+                disabled={setAudience.isPending}
+                className="px-4 py-2 rounded-xl text-sm font-bold border-2 border-gray-200 text-gray-700 hover:border-gray-300 transition-colors"
+              >
+                {setAudience.isPending ? "Saving…" : "Limit to emailed before"}
+              </button>
+            ) : wideningReach ? (
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setAudience.mutate({ audience: "all" })}
+                  disabled={setAudience.isPending}
+                  className="px-4 py-2 rounded-xl text-sm font-bold text-white disabled:opacity-40"
+                  style={{ background: "linear-gradient(90deg,#ec008c,#ff7171)" }}
+                >
+                  {setAudience.isPending ? "Saving…" : "Yes, include them"}
+                </button>
+                <button onClick={() => setWideningReach(false)}
+                  className="px-3 py-2 rounded-xl text-sm font-semibold text-gray-500 hover:text-gray-700">
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setWideningReach(true)}
+                className="px-4 py-2 rounded-xl text-sm font-bold border-2 border-gray-200 text-gray-700 hover:border-gray-300 transition-colors"
+              >
+                Include all artists
+              </button>
+            )}
+          </div>
+        </div>
+
+        {wideningReach && data.proAudience === "proven" && (
+          <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 leading-relaxed">
+            <b>This adds {(data.proReachAll - data.proReachProven).toLocaleString()} never-validated
+            addresses to every future PRO job send.</b>{" "}
+            If a tenth of them are dead, that is a bounce rate high enough for Gmail to start
+            throttling the domain — which would delay booking confirmations and invoices, not just
+            job alerts. Safer to validate that list first, or let regular job alerts warm it up.
           </div>
         )}
       </div>

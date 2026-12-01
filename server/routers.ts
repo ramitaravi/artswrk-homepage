@@ -1647,7 +1647,7 @@ export const appRouter = router({
     getJobAlertStatus: protectedProcedure.query(async ({ ctx }) => {
       if (ctx.user.openId !== ENV.ownerOpenId && ctx.user.role !== "admin") throw new Error("Forbidden: admin only");
       const { getDb } = await import("./db");
-      const { isEnabledInDb, ALLOWLIST } = await import("./jobAlerts/safety");
+      const { isEnabledInDb, ALLOWLIST, loadProAudience } = await import("./jobAlerts/safety");
       const db = await getDb();
       if (!db) throw new Error("Database unavailable");
 
@@ -1667,12 +1667,30 @@ export const appRouter = router({
       const meta = await one(
         `SELECT settingValue, updatedBy, updatedAt FROM app_settings WHERE settingKey='job_alerts_enabled'`);
 
+      // How far a PRO job reaches, and how far it COULD reach. The gap is the
+      // never-validated Bubble cohort being deliberately held back; showing
+      // both numbers is the only way the warm-list cap is visible rather than
+      // just quietly shrinking the audience.
+      const reach = await one(`
+        SELECT COUNT(*) total,
+               SUM(CASE WHEN EXISTS (SELECT 1 FROM email_send_log l
+                                     WHERE l.userId = u.id AND l.status = 'sent')
+                        THEN 1 ELSE 0 END) proven
+        FROM users u
+        LEFT JOIN user_notification_settings s ON s.userId = u.id
+        WHERE u.userRole = 'Artist' AND u.email IS NOT NULL AND u.email <> ''
+          AND COALESCE(s.jobEmailsEnabled, 1) = 1 AND COALESCE(u.unsubscribe, 0) = 0
+          AND NOT EXISTS (SELECT 1 FROM email_suppressions e WHERE e.email = LOWER(u.email))`);
+
       return {
         enabled: await isEnabledInDb(),
         // A hard env kill beats the switch; surface it so the UI can't claim
         // "on" while something upstream is silently blocking every send.
         killSwitch: process.env.JOB_ALERTS_KILL === "true",
         allowlist: ALLOWLIST,
+        proAudience: await loadProAudience(),
+        proReachProven: Number(reach.proven ?? 0),
+        proReachAll: Number(reach.total ?? 0),
         lastChangedBy: meta.updatedBy ?? null,
         lastChangedAt: meta.updatedAt ?? null,
         queuedJobs: Number(queued.n ?? 0),
@@ -1837,6 +1855,30 @@ export const appRouter = router({
                                   updatedBy = VALUES(updatedBy), updatedAt = NOW()`);
         console.warn(`[job-alerts] master switch turned ${input.enabled ? "ON" : "OFF"} by ${who}`);
         return { enabled: input.enabled };
+      }),
+
+    /**
+     * How far PRO jobs may reach. Moving to "all" adds roughly 2,900 addresses
+     * that have never been successfully emailed, most of them Bubble-migrated
+     * and on Gmail — see loadProAudience() for why that is a deliverability
+     * decision rather than a preference.
+     */
+    setProAudience: protectedProcedure
+      .input(z.object({ audience: z.enum(["proven", "all"]) }))
+      .mutation(async ({ ctx, input }) => {
+        if (ctx.user.openId !== ENV.ownerOpenId && ctx.user.role !== "admin") throw new Error("Forbidden: admin only");
+        const { getDb } = await import("./db");
+        const { PRO_AUDIENCE_KEY } = await import("./jobAlerts/safety");
+        const db = await getDb();
+        if (!db) throw new Error("Database unavailable");
+        const who = String(ctx.user.email ?? ctx.user.openId ?? "admin").replace(/'/g, "''").slice(0, 128);
+        await db.execute(`
+          INSERT INTO app_settings (settingKey, settingValue, updatedBy)
+          VALUES ('${PRO_AUDIENCE_KEY}', '${input.audience}', '${who}')
+          ON DUPLICATE KEY UPDATE settingValue = VALUES(settingValue),
+                                  updatedBy = VALUES(updatedBy), updatedAt = NOW()`);
+        console.warn(`[job-alerts] PRO audience set to ${input.audience} by ${who}`);
+        return { audience: input.audience };
       }),
 
     /** Every account with admin access. */

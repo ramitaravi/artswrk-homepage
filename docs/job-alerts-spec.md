@@ -1,6 +1,6 @@
 # Job Alert Emails — matching rules and build plan
 
-Status as of **2026-08-29**. This is the document to argue with; the code is
+Status as of **2026-11-30**. This is the document to argue with; the code is
 built to match it. Supersedes the PRO-jobs handling in
 `artswrk-job-emails-spec.md` v2 (see [Change log](#change-log)).
 
@@ -8,8 +8,8 @@ built to match it. Supersedes the PRO-jobs handling in
 
 ## 1. The rule, in one sentence
 
-> **A digest is sent only when the artist has at least one *targeted* match.
-> Unmapped PRO jobs ride along inside that email but never cause one to be sent.**
+> **Every PRO job goes to every artist who has not opted out. A regular job
+> goes only to the artists it targets — right service type, within 50 miles.**
 
 Everything below is detail on those two clauses.
 
@@ -50,12 +50,42 @@ An eligible artist is a **targeted match** for a job when *both* hold:
 
 ### 2.3 Broad reach
 
-An eligible artist has **broad reach** to a PRO job when that job has **no**
-`masterServiceTypeId`. No service-type test, no distance test — eligibility
-only. This is deliberately the same reach the Bubble-era system had.
+Every eligible artist has **broad reach** to **every** PRO job. No service-type
+test, no distance test — eligibility alone decides. This is the reach the
+Bubble-era system had.
 
-Broad reach applies to **PRO jobs only**. A regular job with no service type is
-never broadcast; it is a data error, and posting now requires one.
+Broad reach applies to **PRO jobs only**, mapped or not. A regular job with no
+service type is still never broadcast; that is a data error, and posting
+requires a type.
+
+Until 2026-11-30 broad reach applied only to PRO jobs with **no**
+`masterServiceTypeId`, which meant filling that field in *narrowed* the job's
+audience — the opposite of what anyone completing the form would expect, and
+the reason 34 mapped PRO jobs were reaching far fewer artists than the
+unmapped ones beside them.
+
+### 2.4 The warm-list cap
+
+Broad reach is then capped by `app_settings.pro_alerts_audience`:
+
+| Value | PRO jobs reach |
+|---|---|
+| `proven` (default, and the value when the row is absent) | only artists with a `sent` row in `email_send_log` |
+| `all` | every eligible artist |
+
+Chosen by Ramita on 2026-11-30. 2,940 of the 6,526 eligible addresses had never
+been successfully emailed — 2,913 migrated from Bubble, and 2,273 of those on
+gmail.com. If a tenth are dead, mailing all of them in one run is a ~3-4%
+bounce rate, above the 2-3% where Gmail begins throttling, and a throttled
+domain delays booking confirmations and invoices as well as job alerts.
+
+The cap applies to **broad reach only**. Regular targeted jobs are exempt: they
+reach a few hundred artists at most, which is how a cold address gets warmed
+safely in the first place.
+
+Defaults are fail-safe — an absent row, an unrecognised value or a database
+error all read as `proven`. Opening up has to be deliberate, like the master
+switch, and there is a toggle for it beside that switch in Admin → Emails.
 
 ---
 
@@ -64,36 +94,48 @@ never broadcast; it is a data error, and posting now requires one.
 Per artist, per digest run:
 
 ```
-targeted  = matched regular jobs  +  matched PRO jobs (those WITH a service type)
-ridealong = PRO jobs WITHOUT a service type, where the artist is eligible
+targeted = matched regular jobs — right service type AND within 50 miles
+pro      = EVERY pending PRO job the artist is eligible for
 
-SEND the digest  IF  targeted is non-empty
-                 THEN include ridealong in it as well
+SEND the digest  IF  targeted is non-empty  OR  pro is non-empty
 
-SEND NOTHING     IF  targeted is empty
-                 EVEN IF ridealong is non-empty
+SEND NOTHING     IF  both are empty
 ```
 
-**`ridealong` is content, never a trigger.** That one asymmetry is the whole
-safety property. Without it, a single unmapped PRO job would email all 5,668
-artists that day; with it, an unmapped PRO job costs zero extra sends because it
-only appears in emails that were already going out.
+**A PRO job is a trigger in its own right.** Changed 2026-11-30 on Ramita's
+instruction. It used to be content only — it rode along inside a digest that a
+targeted regular-job match had already earned, and an artist with a quiet day
+heard nothing and never saw the PRO job at all.
+
+The cost of dropping that asymmetry is real and should be stated plainly: a day
+with even one pending PRO job mails everyone the §2.4 cap allows, where recent
+digest days ranged from 4 to 2,703 recipients. Under the default `proven` cap
+that is **3,487** artists; lift the cap and it is **6,526**. What remains is
+§2.1 eligibility — E2 (`jobEmailsEnabled`), the legacy `users.unsubscribe`
+flag, and E3 (`email_suppressions`) — plus E6, which stops any artist seeing
+the same PRO job twice. Those are the only things between a PRO job and
+everyone it is allowed to reach, so none may be weakened without replacing
+this gate.
 
 ### 3.1 Truth table
 
-| Targeted matches | Ride-along PRO | Email sent? | Contains |
+| Targeted regular jobs | PRO jobs | Email sent? | Contains |
 |---|---|---|---|
 | 0 | 0 | **No** | — |
-| 0 | 3 | **No** | — |
+| 0 | 3 | **Yes** (was No) | PRO-only email, 3 PRO |
 | 1 | 0 | Yes | 1 job |
 | 1 | 3 | Yes | 1 job + 3 PRO |
 | 12 | 2 | Yes | 10 jobs + "see all 12" + 2 PRO |
 
-### 3.2 Ride-along jobs are still logged
+### 3.2 Every PRO job shown is logged
 
-Every artist who *sees* a ride-along PRO job gets an `email_send_log` row for
-it, exactly as for a targeted job. Without this it would reappear in every
-digest forever. E6 then excludes it from all future sends.
+Every artist who *sees* a PRO job gets an `email_send_log` row for it, exactly
+as for a regular job. Without this it would reappear in every digest forever.
+E6 then excludes it from all future sends.
+
+The row is written for what was **rendered**, not what matched: anything shown
+but unlogged comes back tomorrow, and anything logged but not shown is lost to
+that artist for good.
 
 ---
 
@@ -104,17 +146,24 @@ Two subbing jobs in Manhattan today, plus one unmapped PRO job ("Major Gift
 Officer", Boston). → **Email sent**: 2 job cards + the PRO job listed.
 The PRO job is not why she got the email, but she sees it.
 
-**B — Same artist, quiet day.** No regular matches. Three unmapped PRO jobs
-posted. → **No email.** She sees those PRO jobs next time she has a real match,
-or in the app.
+**B — Same artist, quiet day.** No regular matches. Three PRO jobs posted.
+→ **PRO-only email** with all three. Before 2026-11-30 this was *no email*.
 
 **C — Photographer in Tucson.** A "Competition Photography" job posts in
 Phoenix, 100 miles away. → **No match** (distance). If the same job is remote or
 `workFromAnywhere`, it **does** match.
 
-**D — Artist with no service types set** (2,006 of them). → Never a targeted
-match, so never a digest, so never any PRO jobs either. This is the known
-consequence of the parked decision in §7.
+**D — Artist with no service types set** (2,040 of them). → Still nothing, and
+this is worth understanding properly. In principle a PRO job now reaches her
+without needing a service type. In practice the §2.4 warm-list cap excludes
+her, because "warm" means *previously emailed* and she has never been emailed —
+because she has no service types. **0 of those 2,040 artists are in the warm
+cohort**, so the cap and the gap cancel each other out exactly.
+
+The consequence: this change benefits artists who were **already** receiving
+job emails (they now get PRO jobs on quiet days, and mapped PRO jobs stop being
+narrowed). It does nothing at all for the silent cohort. Reaching them needs a
+separate warm-up or validation pass — see §7.
 
 ---
 
@@ -124,7 +173,7 @@ consequence of the parked decision in §7.
 |---|---|---|
 | Regular job cards per digest | max **10**, then "See all N jobs" | LOCKED |
 | Ordering when over the cap | soonest start date, then highest rate | LOCKED |
-| PRO items per digest | max **5** | **new — not previously specified** |
+| PRO items per digest | max **5**, or **10** in a PRO-only email | LOCKED |
 | PRO items count toward the 10 | **No** | LOCKED |
 | Last-minute emails per artist | max **3** per rolling 24h | LOCKED |
 | Digest send time | 1:00 PM ET, daily, content-gated | LOCKED |
@@ -154,12 +203,14 @@ broadcasting them is exactly the spam risk the system exists to avoid.
 
 Recorded so nobody "fixes" these later by accident.
 
-1. **Unmapped PRO jobs are not service-type filtered.** PRO volume is ~3.5
-   jobs/week against ~14/week for regular jobs. Precision filtering exists to
-   stop the 14, not the 3.5. Filtering PRO strictly would have blocked 29 of the
-   48 currently-active PRO jobs — real institutional roles (Major Gift Officer,
-   Head of Wardrobe, School Accompanist) that have no home in a 56-type
-   dance-gig taxonomy.
+1. **PRO jobs are not service-type filtered at all, mapped or not.** PRO volume
+   is ~3.5 jobs/week against ~14/week for regular jobs. Precision filtering
+   exists to stop the 14, not the 3.5. Filtering PRO strictly would have
+   blocked 29 of the 48 then-active PRO jobs — real institutional roles (Major
+   Gift Officer, Head of Wardrobe, School Accompanist) with no home in a
+   56-type dance-gig taxonomy. **PRO jobs are also not distance filtered**,
+   so a Boston role reaches an artist in Tucson; these are relocatable
+   institutional posts, not local gigs.
 2. **No relevance ranking on PRO jobs yet.** Newest first. Ranking by
    application history is a later refinement (§7).
 3. **No frequency cap on the digest** beyond it being daily and content-gated.
@@ -170,10 +221,12 @@ Recorded so nobody "fixes" these later by accident.
 
 | Gap | Consequence | Plan |
 |---|---|---|
-| 2,006 artists have no service types | They receive nothing, silently | **Parked** by Ramita 2026-08-29. Revisit before first real send |
-| 887 artists have no location | Never a targeted match | Ask them in-app; no script can fix it |
-| 43 of 48 active PRO jobs unmapped | They go out via broad reach | Self-resolving: posting now requires a type, and these expire (26 are under 90 days old) |
-| An artist who never matches regular jobs stops seeing PRO jobs | Narrower than today for that person | Measure after week 1. Fallback if real: no digest in 14 days + new PRO jobs → send a PRO-only roundup |
+| 2,040 artists have no service types | Silent. 0 of them are warm, so §2.4 excludes them from PRO jobs too | **Still open.** The PRO change does not reach them; needs a validation or re-engagement pass first |
+| 887 artists have no location | No regular jobs; PRO jobs only if already warm | Ask them in-app; no script can fix it |
+| PRO jobs unmapped | No longer matters — mapped and unmapped reach the same people | Resolved 2026-11-30 |
+| An artist who never matches regular jobs stops seeing PRO jobs | — | **Resolved 2026-11-30**: a PRO job now triggers its own email |
+| A PRO job mails every eligible artist at once | Deliverability risk on a list where ~2,940 addresses were never validated | **Mitigated 2026-11-30** by the §2.4 warm-list cap, which holds those addresses back. Still no per-artist frequency cap beyond E6 |
+| The ~2,940 never-emailed addresses are now permanently excluded, not warmed | They hear nothing, and nothing will ever warm them, because only regular targeted jobs warm an address and they do not match any | **Open.** Options: third-party validation then bulk-suppress the dead, or admit them in small batches and watch bounces. Doing neither means they stay silent indefinitely |
 
 ---
 
@@ -222,6 +275,22 @@ Nothing is currently blocked on Ramita. Next up is phase 2, the matcher.
 ---
 
 ## Change log
+
+**2026-11-30 (b)** — **Warm-list cap** (§2.4). `pro_alerts_audience` defaults
+to `proven`, so a PRO job reaches only the 3,487 artists already emailed
+successfully, not all 6,526. Verified: the reach of PRO job 1920001 fell from
+4,866 to 1,827, with 0 of the 3,039 never-emailed artists in the plan. Note the
+catch-22 this creates with the no-service-type cohort — see example D.
+
+**2026-11-30 (a)** — **PRO jobs go to everyone who has not opted out, and
+trigger their own email.** Two changes on Ramita's instruction: (1) broad reach now
+covers every PRO job rather than only unmapped ones, so a mapped PRO job is no
+longer narrowed by the very field that was added to describe it; (2) the §3
+gate accepts a PRO job as a trigger, so an artist with no regular match still
+hears about one. Verified against production: a mapped PRO job went from a
+targeted handful to 4,866 artists (lower than the 6,526 eligible only because
+E6 excludes everyone already sent that job), with 0 of the 48 opted-out
+artists in the plan. Pinned by `server/jobAlerts/proJobReach.test.ts`.
 
 **2026-08-29** — PRO jobs move from strict service-type matching to
 broad-reach-with-ride-along (§3). Reason: PRO volume is a fifth of regular
