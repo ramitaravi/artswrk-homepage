@@ -80,10 +80,18 @@ describe("artistRate / clientRate usage", () => {
   });
 
   it("does not grow the number of files reading the raw columns", () => {
-    // A ratchet, not a ban: 14 files read these today. Bring that down over
+    // A ratchet, not a ban: 15 files read these today. Bring that down over
     // time, but a NEW file reaching for the raw column should be a decision
     // someone makes on purpose, not an accident.
-    const BASELINE = 14;
+    //
+    // 14 -> 15 on 2026-11-30 for server/marketplaceValue.ts. Named here rather
+    // than added to ALLOWED so Rule 1 above still applies to it. It reads the
+    // raw columns only to pass them straight into bookingMoney() as
+    // legacyArtistTotal / legacyClientTotal — it never does arithmetic on them
+    // and never labels them, which is the pattern this guard wants. A query
+    // layer has to name the columns it selects; that is not the bug being
+    // guarded against.
+    const BASELINE = 15;
     const touching = FILES.filter((f) => RAW.test(readFileSync(f, "utf8")));
     expect(
       touching.length,

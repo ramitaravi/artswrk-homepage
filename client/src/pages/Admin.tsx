@@ -426,6 +426,164 @@ function Pagination({ page, total, limit, onPage }: { page: number; total: numbe
 }
 
 // ─── Dashboard Overview ───────────────────────────────────────────────────────
+/**
+ * Marketplace booking value across the three reporting windows.
+ *
+ * Deliberately separate from the headline cards above: those are scoped to
+ * `bubbleSourcePresent` rows (a migration view, which excludes everything
+ * booked since the cutover), while this covers every live booking. Value is
+ * dated to when the work happens, so forward-booked work lands in the period
+ * it will be delivered rather than the month it was sold.
+ */
+function MarketplaceValuePanel() {
+  const { data, isLoading } = trpc.admin.marketplaceValue.useQuery();
+  const [showStored, setShowStored] = useState(false);
+
+  if (isLoading) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <div className="h-4 w-48 bg-gray-100 rounded animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+          {[0, 1, 2].map(i => <div key={i} className="h-36 bg-gray-50 rounded-xl animate-pulse" />)}
+        </div>
+      </div>
+    );
+  }
+  // A null payload means the DB was unreachable. Say so rather than rendering
+  // nothing, which reads as "this panel doesn't exist".
+  if (!data) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <h2 className="text-sm font-bold text-[#111] flex items-center gap-2">
+          <TrendingUp size={15} className="text-gray-300" />
+          Marketplace booking value
+        </h2>
+        <p className="text-[11px] text-gray-400 mt-1 flex items-center gap-1.5">
+          <AlertCircle size={12} className="text-amber-500" />
+          Couldn't load booking value — the database was unreachable.
+        </p>
+      </div>
+    );
+  }
+
+  const ROWS = [
+    { key: "revenueCents", label: "Revenue", hint: "What studios pay — rate + reimbursements + 5%" },
+    { key: "artistPayoutCents", label: "Artist payouts", hint: "Artists receive 100% of their rate" },
+    { key: "postFeeRevenueCents", label: "Post-fee revenue", hint: "Revenue minus payouts — what Artswrk keeps" },
+  ] as const;
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+      <div className="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-sm font-bold text-[#111] flex items-center gap-2">
+            <TrendingUp size={15} className="text-[#F25722]" />
+            Marketplace booking value
+          </h2>
+          <p className="text-[11px] text-gray-400 mt-0.5">
+            All live bookings, dated to when the work happens. Cancelled and deleted excluded.
+          </p>
+        </div>
+        {data.undatedUnits > 0 && (
+          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded-full flex items-center gap-1">
+            <AlertCircle size={11} />
+            {data.undatedUnits} undated, excluded
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-gray-100">
+        {data.windows.map(w => (
+          <div key={w.key} className="p-5 min-w-0">
+            <p className="text-xs font-bold text-[#111]">{w.label}</p>
+            <p className="text-[10px] text-gray-400 mb-3">
+              {w.total.units.toLocaleString()} booking{w.total.units === 1 ? "" : "s"}
+              {w.future.units > 0 && <> · {w.future.units.toLocaleString()} still ahead</>}
+            </p>
+
+            {ROWS.map(r => (
+              <div key={r.key} className="mb-3 last:mb-0">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] text-gray-500 font-medium">{r.label}</span>
+                  <span className={`text-base font-black leading-none ${r.key === "postFeeRevenueCents" ? "text-green-600" : "text-[#111]"}`}>
+                    {fmt$(w.total[r.key])}
+                  </span>
+                </div>
+                <div className="flex items-center justify-end gap-2 mt-0.5 text-[10px] text-gray-400">
+                  <span title="Work already delivered">{fmt$(w.occurred[r.key])} done</span>
+                  <span className="text-gray-200">|</span>
+                  <span title="Booked but not yet delivered">{fmt$(w.future[r.key])} ahead</span>
+                </div>
+              </div>
+            ))}
+
+            <div className="mt-3 pt-3 border-t border-gray-50 text-[10px] text-gray-400 space-y-0.5">
+              <p>Legacy {fmt$(w.legacyRevenueCents)} · native {fmt$(w.nativeRevenueCents)}</p>
+              <p>Reimbursements {fmt$(w.total.reimbursementCents)} (pass-through)</p>
+              <p>{w.paidUnits.toLocaleString()} of {w.total.units.toLocaleString()} marked paid</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="px-5 py-3 border-t border-gray-100 bg-gray-50/60">
+        <button
+          onClick={() => setShowStored(v => !v)}
+          className="text-[11px] font-semibold text-gray-500 hover:text-gray-700 flex items-center gap-1"
+        >
+          <ChevronDown size={12} className={`transition-transform ${showStored ? "rotate-180" : ""}`} />
+          Stored columns (grossProfit, stripeFee, postFeeRevenue)
+        </button>
+
+        {showStored && (
+          <div className="mt-3 space-y-3">
+            <div className="flex gap-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-100 rounded-lg p-3">
+              <AlertCircle size={14} className="flex-shrink-0 mt-0.5 text-amber-600" />
+              <div className="space-y-1">
+                <p><strong>These are not the numbers to report.</strong> They are shown only so their coverage is visible.</p>
+                <p><strong>stripeFee</strong> and <strong>postFeeRevenue</strong> are Bubble-era columns — no live code writes either, so they are empty for anything booked since the cutover.</p>
+                <p><strong>grossProfit</strong> holds two definitions: <em>clientRate − artistRate − stripeFee</em> on Bubble rows, but the 5% Connect application fee (Stripe's own cost not deducted) on native rows. It is never written at all for recurring bookings.</p>
+                <p>Note <strong>postFeeRevenue</strong> means "after Stripe's fee", <em>before</em> paying the artist — not after payouts.</p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-gray-200 text-left text-gray-500">
+                    <th className="py-2 pr-3 font-semibold">Window</th>
+                    <th className="py-2 pr-3 font-semibold">grossProfit</th>
+                    <th className="py-2 pr-3 font-semibold">stripeFee</th>
+                    <th className="py-2 font-semibold">postFeeRevenue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.windows.map(w => (
+                    <tr key={w.key} className="border-b border-gray-100 last:border-0">
+                      <td className="py-2 pr-3 text-gray-600">{w.label}</td>
+                      {([
+                        ["grossProfitCents", "grossProfitPopulated"],
+                        ["stripeFeeCents", "stripeFeePopulated"],
+                        ["postFeeRevenueCents", "postFeeRevenuePopulated"],
+                      ] as const).map(([sumKey, popKey]) => (
+                        <td key={sumKey} className="py-2 pr-3">
+                          <span className="font-semibold text-[#111]">{fmt$(w.stored[sumKey])}</span>
+                          <span className={`ml-1.5 text-[10px] ${w.stored[popKey] === 0 ? "text-red-500 font-semibold" : "text-gray-400"}`}>
+                            {w.stored[popKey]}/{w.stored.bookingsDated} set
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function DashboardSection() {
   const { data: stats, isLoading } = trpc.admin.overview.useQuery();
   const [paymentsPage, setPaymentsPage] = useState(1);
@@ -448,6 +606,9 @@ function DashboardSection() {
         <StatCard label="Bookings" value={(stats?.totalBookings ?? 0).toLocaleString()} icon={<BookOpen size={18} />} accent="bg-blue-50 text-blue-600" />
         <StatCard label="Future Revenue" value={fmt$(stats?.futureRevenueCents ?? 0)} icon={<Calendar size={18} />} accent="bg-purple-50 text-purple-600" />
       </div>
+
+      {/* Marketplace booking value by reporting window */}
+      <MarketplaceValuePanel />
 
       {/* User breakdown */}
       <div className="grid grid-cols-2 gap-4">
