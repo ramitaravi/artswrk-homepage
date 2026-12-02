@@ -608,7 +608,10 @@ function DashboardSection() {
       </div>
 
       {/* Marketplace booking value by reporting window */}
-      <MarketplaceValuePanel />
+      {/* Hidden at Ramita's request 2026-12-02. The panel, its tRPC query and
+          its tests are all intact — delete this comment and the `false &&` to
+          bring it back. */}
+      {false && <MarketplaceValuePanel />}
 
       {/* User breakdown */}
       <div className="grid grid-cols-2 gap-4">
