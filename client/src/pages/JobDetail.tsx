@@ -100,6 +100,7 @@ export default function JobDetail() {
   const { data: pricingData } = trpc.artistSubscription.getPricing.useQuery(undefined, { enabled: !canApply });
   const basicPrice = pricingData?.basic?.annual?.dollars ?? "$30";
   const proPrice = pricingData?.pro?.annual?.dollars ?? "$110";
+  const proMonthlyPrice = pricingData?.pro?.monthly?.dollars ?? "$10.99";
   const trialDays = pricingData?.pro?.trialDays ?? 0;
 
   // New tab, opened during the click — see lib/openCheckoutTab.ts for why it
@@ -277,7 +278,9 @@ export default function JobDetail() {
             <span className="text-sm font-bold text-[#111] flex items-center gap-1"><Sparkles size={12} className="text-[#ec008c]" /> Artswrk PRO</span>
             <span className="text-sm font-black text-[#ec008c] flex-shrink-0">{proPrice}/yr</span>
           </div>
-          <p className="text-xs text-gray-500 mt-0.5">PRO jobs, partner discounts &amp; more</p>
+          <p className="text-xs text-gray-500 mt-0.5">
+            PRO jobs, partner discounts &amp; more · or {proMonthlyPrice}/mo
+          </p>
         </button>
         {(createBasicCheckout.isPending || createProCheckout.isPending) && (
           <p className="flex items-center justify-center gap-1.5 text-xs text-gray-400 pt-1">

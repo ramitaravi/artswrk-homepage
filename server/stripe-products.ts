@@ -125,13 +125,18 @@ export const STRIPE_PRODUCTS = {
     },
   },
   /**
-   * Artist PRO — annual-only unlock, $110/yr. The $10.99/mo plan is
-   * discontinued for new signups as of 2026-08-28 — existing monthly
-   * subscribers are grandfathered (their Stripe subscription is untouched;
-   * no code path forces a migration), they just won't see a monthly option
-   * if they ever come back to subscribe again after canceling.
+   * Artist PRO — $110/yr or $10.99/mo.
+   *
+   * History: monthly was withdrawn 2026-08-28 to make PRO annual-only, then
+   * brought back 2026-11-25 per Ramita. It is the SAME Stripe price the
+   * grandfathered monthly subscribers are already on (verified live via the
+   * API on 2026-11-25: price_1O7U0HA91H1fWNkKa9wA0v6X, $10.99/mo, active), so
+   * there is no new/old monthly split to reconcile — everyone is on one price.
+   *
+   * The 7-day free trial is ANNUAL-ONLY and stays that way; monthly is the
+   * low-commitment entry point and carries no trial. Annual saves ~17%
+   * ($110 vs $131.88).
    * Verified via API against the DEV/test key on 2026-08-28: $110/yr, active. ✓
-   * LIVE value matches what was already hardcoded here before today — unchanged.
    */
   ARTIST_PRO: {
     productId: envOrLive("STRIPE_TEST_ARTIST_PRO_PRODUCT_ID", STRIPE_TEST_FALLBACKS.ARTIST_PRO_PRODUCT, "prod_OvKXdVHLUpHLCn"),
@@ -148,13 +153,15 @@ export const STRIPE_PRODUCTS = {
        * the same source of truth. */
       trialPeriodDays: 7,
     },
-    /** Not offered at checkout anymore — kept only so admin reporting
-     * (admin.subscriptions) can still see existing grandfathered monthly
-     * subscribers. Never reference this for a new checkout. */
-    legacyMonthly: {
+    /** Offered at checkout again as of 2026-11-25. No trial — see the note on
+     * ARTIST_PRO above. Admin reporting (admin.subscriptions) reads this same
+     * price to list the long-standing monthly subscribers, who are on it too. */
+    monthly: {
       priceId: envOrLive("STRIPE_TEST_ARTIST_PRO_MONTHLY_PRICE_ID", STRIPE_TEST_FALLBACKS.ARTIST_PRO_LEGACY_MONTHLY, "price_1O7U0HA91H1fWNkKa9wA0v6X"),
       paymentLinkId: "plink_1OKZtSA91H1fWNkKgr12Dkow",
       interval: "month" as const,
+      /** Annual-only perk; spelled out here so nothing infers a trial. */
+      trialPeriodDays: 0,
     },
   },
   /**

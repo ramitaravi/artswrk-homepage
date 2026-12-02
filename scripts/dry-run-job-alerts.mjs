@@ -5,9 +5,20 @@
  *   npx tsx scripts/dry-run-job-alerts.mjs
  *   npx tsx scripts/dry-run-job-alerts.mjs --last-minute <jobId>
  *
- * Safe by default: JOB_ALERTS_ENABLED must be exactly "true" before any send
- * API is called. Without it the worker matches, assembles and reports, then
- * stops. It also leaves the queue untouched, so a dry run can be repeated.
+ * NOT SAFE BY DEFAULT ANY MORE. It once was, when the only way to enable
+ * sending was the JOB_ALERTS_ENABLED env var. But loadSendPolicy() enables on
+ * `envOn || dbOn`, and the DB switch (app_settings.job_alerts_enabled) has
+ * been "true" since the system went live — so this script WILL mail real
+ * artists, and since 2026-11-30 a single pending PRO job means all ~6,500 of
+ * them. The banner it prints on startup is the thing to read: "LIVE — SENDING
+ * TO REAL ARTISTS" means exactly that.
+ *
+ * To look without sending, force the kill switch:
+ *
+ *   JOB_ALERTS_KILL=true npx tsx scripts/dry-run-job-alerts.mjs
+ *
+ * --job / --pro-job leave the queue untouched, so a run can be repeated, but
+ * "leaves the queue untouched" has never meant "sends nothing".
  */
 import "dotenv/config";
 
@@ -66,7 +77,7 @@ if (!r.plan.length) {
     const tag = isSafeTestAddress(p.email) ? "" : "  ← real artist";
     console.log(
       `${p.email.slice(0,36).padEnd(38)} ${(p.isPro ? "yes" : "no").padEnd(4)} ` +
-      `${String(p.targeted).padEnd(5)} ${String(p.ridealong).padEnd(5)} ${p.subject}${tag}`
+      `${String(p.jobs).padEnd(5)} ${String(p.pro).padEnd(5)} ${p.subject}${tag}`
     );
   }
   if (r.plan.length > 60) console.log(`  … and ${r.plan.length - 60} more`);

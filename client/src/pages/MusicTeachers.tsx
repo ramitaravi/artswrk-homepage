@@ -63,11 +63,12 @@ const PRICING = [
   },
   {
     name: "PRO",
-    // Annual-only since 2026-08-28; the $10.99/mo plan is discontinued. Both
-    // toggle states show the yearly price, same as Basic above.
-    monthlyPrice: "$110",
+    // Monthly came back 2026-11-25, so the toggle finally means something on
+    // this tier: $10.99/mo with no trial, or $110/yr with the 7-day trial.
+    // Free and Basic are annual-only and still read the same in both states.
+    monthlyPrice: "$10.99",
     annualPrice: "$110",
-    monthlyPeriod: "/year",
+    monthlyPeriod: "/month",
     annualPeriod: "/year",
     features: ["All Basic Features", "Access to PRO Jobs", "Access to Benefits Suite", "1:1 Support from Artswrk Team"],
     cta: "Get Started",
@@ -90,7 +91,9 @@ function FaqItem({ q, a }: { q: string; a: string }) {
 
 export default function MusicTeachers() {
   const [activeJob, setActiveJob] = useState(0);
-  const [billingAnnual, setBillingAnnual] = useState(false);
+  // Annual is the anchor: it's the cheaper way to buy PRO ($110 vs $131.88 a
+  // year at the monthly rate) and the only one with the 7-day trial.
+  const [billingAnnual, setBillingAnnual] = useState(true);
 
   return (
     <div className="bg-white min-h-screen font-[Poppins,sans-serif]">

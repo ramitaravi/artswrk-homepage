@@ -37,6 +37,7 @@ import { acquisitionRouter } from "./acquisitionRouter";
 import { artistProfileRouter } from "./artistProfileRouter";
 import { bubbleRouter } from "./bubbleRouter";
 import { getAllUsers, getUserByBubbleId, getUserByEmail, setUserPassword, getUserById, getUserByOpenId, createPasswordResetToken, getPasswordResetToken, deletePasswordResetToken, getArtistResumes, deleteArtistResume, applyToJob, getJobsByUserId, getJobStatsByUserId, getPublicJobs, getPublicJobsEnriched, getJobDetailById, getArtistJobApplications, getInterestedArtistsByClientId, getApplicantStatsByClientId, getApplicantsByJobId, getBookingsByClientId, getBookingStatsByClientId, getBookingsByJobId, getBookingById, getBookingByInterestedArtistId, getPaymentsByClientId, getPaymentStatsByClientId, getWalletStatsByClientId, getPendingPaymentsByClientId, getConversationsByClientId, getConversationsByArtistId, getMessagesByConversationId, getMessageStatsByClientId, getMessageStatsByArtistId, markConversationAsRead, getArtistById, getArtistHistoryForClient, createJob, activateJob, saveClientStripeCustomerId, saveClientSubscriptionId, createNewUser, updateUserOnboarding, activateBoost, getJobById, getArtistsList, getAdminOverviewStats, getAdminArtists, getAdminClients, getAdminJobs, getAdminBookings, getAdminPayments, getPremiumJobsByUserId, getPremiumJobById, getAllPremiumJobs, getPremiumJobInterestedArtists, getPremiumInterestedArtistsByCreatorId, getEnterpriseClients, getClientCompaniesByUserId, createClientCompany, createPremiumJob, getArtistJobsFeed, getArtistProJobsFeed, getArtistProApplications, getArtistBookings, getArtistPayments, getArtistSubscriptionInfo, saveArtistStripeCustomerId, saveArtistProSubscription, cancelArtistProSubscription, saveArtistBasicSubscription, setEnterprisePlan, getEnterpriseBillingInfo, saveEnterpriseStripeCustomerId, saveEnterpriseSubscription, cancelEnterpriseSubscription, recordEnterpriseJobUnlock, getUnlockedJobIds, isJobUnlocked, getBenefits, getOrCreateConversation, sendMessageToConversation, isClientJobUnlocked, canClientMessageArtist, canArtistMessageClient, createClientJobUnlock, getJobApplicantsWithDetails, getApplicantDetail, getAdminJobById, getAdminJobBookings, getMyAffiliations, createBookingFromApplicant, getConfirmedBookingsForJob, getArtistConfirmedBookings, confirmDirectPayment, setBookingPaymentMethod, markArtswrkInvoiceSubmitted, getReimbursementsByBookingId, createReimbursement, getBookingByApplicantId, getBookingByInvoiceToken, approveArtswrkInvoice, approveBookingPeriodInvoice, markInvoicePaid, getArtistWalletData, getArtistStripeConnectAccount, getArtistPastClients, getBookingAudit, recordBookingAudit, applyBookingEdit, cancelBooking, markBookingPaidManually, withdrawBookingInvoice, getLateCancellations, createArtistInvoiceBooking, declineArtswrkInvoice, createAdminBooking, listAdminBookings, getAdminBookingDetail, getBookingPeriodById, submitBookingPeriod, markPeriodInvoicePaid, getBookingPeriodByInvoiceToken, getArtistAdminBookings, getClientAdminBookings, getArtistInvoicesAwaiting, getDuePeriods, markPeriodNotified, getReimbursementsByPeriodId, getSavedArtistsByClientId, toggleSavedArtist, getAllAffiliations, getAllAffiliationsForAdmin, getArtistAffiliationIds, findOrCreateAffiliation, setArtistAffiliations, addArtistAffiliation, getAllMasterServiceTypes, getArtistTypeCounts, getArtistAffiliations, getFeaturedArtists, upsertClientCompany, getPublicCompanyPage, updateClientCompanyById, getClientCompaniesList, resolveMasterArtistTypeNames, resolveMasterServiceTypeNames, resolveMasterArtistTypeIds, resolveMasterServiceTypeIds, resolveMasterStyleTypeIds, resolveMasterStyleTypeNames, getAllMasterArtistTypes, getAllMasterStyleTypes, resolveJobServiceType, normalizeSocialLink, getSubscriptionReconciliation, getBoostSummary, proposeBookingRate, clearBookingRateProposal, acceptBookingRateProposal, markJobConfirmed, markApplicantConfirmed } from "./db";
+import { getMarketplaceBookingValue } from "./marketplaceValue";
 import { invokeLLM } from "./_core/llm";
 import { sendPasswordResetEmail, sendApplicationConfirmationEmail, sendNewApplicantAlertEmail, sendSimpleEmail, sendArtistWelcomeEmail, sendProJobPostedEmail, sendJobPostedEmail, sendNewMessageEmail, sendProJobApplicantAlertEmail, sendProJobSubmissionConfirmationEmail, sendArtistBookingConfirmedEmail, sendClientBookingConfirmedEmail, sendClientPayArtistEmail, sendInquiryIntroEmail } from "./email";
 import crypto from "crypto";
@@ -812,6 +813,17 @@ export const appRouter = router({
       return getBoostSummary();
     }),
 
+
+    /**
+     * Marketplace booking value by period — revenue, artist payouts and what
+     * Artswrk keeps, for the three reporting windows. Admin only: these figures
+     * are Artswrk's margin and must never reach a client (see the explicit
+     * column lists in getClientBookingDetail).
+     */
+    marketplaceValue: protectedProcedure.query(async ({ ctx }) => {
+      if (ctx.user.openId !== ENV.ownerOpenId && ctx.user.role !== "admin") throw new Error("Forbidden: admin only");
+      return getMarketplaceBookingValue();
+    }),
 
     /** All artists with search + filters */
     artists: protectedProcedure
@@ -1635,7 +1647,7 @@ export const appRouter = router({
     getJobAlertStatus: protectedProcedure.query(async ({ ctx }) => {
       if (ctx.user.openId !== ENV.ownerOpenId && ctx.user.role !== "admin") throw new Error("Forbidden: admin only");
       const { getDb } = await import("./db");
-      const { isEnabledInDb, ALLOWLIST } = await import("./jobAlerts/safety");
+      const { isEnabledInDb, ALLOWLIST, loadProAudience } = await import("./jobAlerts/safety");
       const db = await getDb();
       if (!db) throw new Error("Database unavailable");
 
@@ -1655,12 +1667,30 @@ export const appRouter = router({
       const meta = await one(
         `SELECT settingValue, updatedBy, updatedAt FROM app_settings WHERE settingKey='job_alerts_enabled'`);
 
+      // How far a PRO job reaches, and how far it COULD reach. The gap is the
+      // never-validated Bubble cohort being deliberately held back; showing
+      // both numbers is the only way the warm-list cap is visible rather than
+      // just quietly shrinking the audience.
+      const reach = await one(`
+        SELECT COUNT(*) total,
+               SUM(CASE WHEN EXISTS (SELECT 1 FROM email_send_log l
+                                     WHERE l.userId = u.id AND l.status = 'sent')
+                        THEN 1 ELSE 0 END) proven
+        FROM users u
+        LEFT JOIN user_notification_settings s ON s.userId = u.id
+        WHERE u.userRole = 'Artist' AND u.email IS NOT NULL AND u.email <> ''
+          AND COALESCE(s.jobEmailsEnabled, 1) = 1 AND COALESCE(u.unsubscribe, 0) = 0
+          AND NOT EXISTS (SELECT 1 FROM email_suppressions e WHERE e.email = LOWER(u.email))`);
+
       return {
         enabled: await isEnabledInDb(),
         // A hard env kill beats the switch; surface it so the UI can't claim
         // "on" while something upstream is silently blocking every send.
         killSwitch: process.env.JOB_ALERTS_KILL === "true",
         allowlist: ALLOWLIST,
+        proAudience: await loadProAudience(),
+        proReachProven: Number(reach.proven ?? 0),
+        proReachAll: Number(reach.total ?? 0),
         lastChangedBy: meta.updatedBy ?? null,
         lastChangedAt: meta.updatedAt ?? null,
         queuedJobs: Number(queued.n ?? 0),
@@ -1825,6 +1855,30 @@ export const appRouter = router({
                                   updatedBy = VALUES(updatedBy), updatedAt = NOW()`);
         console.warn(`[job-alerts] master switch turned ${input.enabled ? "ON" : "OFF"} by ${who}`);
         return { enabled: input.enabled };
+      }),
+
+    /**
+     * How far PRO jobs may reach. Moving to "all" adds roughly 2,900 addresses
+     * that have never been successfully emailed, most of them Bubble-migrated
+     * and on Gmail — see loadProAudience() for why that is a deliverability
+     * decision rather than a preference.
+     */
+    setProAudience: protectedProcedure
+      .input(z.object({ audience: z.enum(["proven", "all"]) }))
+      .mutation(async ({ ctx, input }) => {
+        if (ctx.user.openId !== ENV.ownerOpenId && ctx.user.role !== "admin") throw new Error("Forbidden: admin only");
+        const { getDb } = await import("./db");
+        const { PRO_AUDIENCE_KEY } = await import("./jobAlerts/safety");
+        const db = await getDb();
+        if (!db) throw new Error("Database unavailable");
+        const who = String(ctx.user.email ?? ctx.user.openId ?? "admin").replace(/'/g, "''").slice(0, 128);
+        await db.execute(`
+          INSERT INTO app_settings (settingKey, settingValue, updatedBy)
+          VALUES ('${PRO_AUDIENCE_KEY}', '${input.audience}', '${who}')
+          ON DUPLICATE KEY UPDATE settingValue = VALUES(settingValue),
+                                  updatedBy = VALUES(updatedBy), updatedAt = NOW()`);
+        console.warn(`[job-alerts] PRO audience set to ${input.audience} by ${who}`);
+        return { audience: input.audience };
       }),
 
     /** Every account with admin access. */
@@ -2085,7 +2139,7 @@ export const appRouter = router({
       const [bmRes, baRes, pmRes, paRes] = await Promise.all([
         stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_BASIC.legacyMonthly.priceId, status: "all", limit: 100, expand: ["data.customer"] }),
         stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_BASIC.annual.priceId,  status: "all", limit: 100, expand: ["data.customer"] }),
-        stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_PRO.legacyMonthly.priceId,   status: "all", limit: 100, expand: ["data.customer"] }),
+        stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_PRO.monthly.priceId,   status: "all", limit: 100, expand: ["data.customer"] }),
         stripe.subscriptions.list({ price: STRIPE_PRODUCTS.ARTIST_PRO.annual.priceId,    status: "all", limit: 100, expand: ["data.customer"] }),
       ]);
 
@@ -5436,11 +5490,14 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           const price = await stripe.prices.retrieve(priceId);
           const amount = price.unit_amount ?? 0;
           const currency = price.currency ?? "usd";
+          // Whole dollars stay clean ("$110"), but a price with real cents
+          // must keep them — rounding turned PRO monthly's $10.99 into "$11".
+          const hasCents = amount % 100 !== 0;
           const dollars = (amount / 100).toLocaleString("en-US", {
             style: "currency",
             currency: currency.toUpperCase(),
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0,
+            minimumFractionDigits: hasCents ? 2 : 0,
+            maximumFractionDigits: hasCents ? 2 : 0,
           });
           return { dollars, amount, currency };
         } catch {
@@ -5448,11 +5505,11 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
         }
       }
 
-      // Annual-only for both plans as of 2026-08-28 — monthly is no longer
-      // offered to new signups, so it's intentionally not fetched here.
-      const [basicAnnual, proAnnual] = await Promise.all([
+      // Basic is annual-only. PRO offers both again as of 2026-11-25.
+      const [basicAnnual, proAnnual, proMonthly] = await Promise.all([
         fetchPrice(STRIPE_PRODUCTS.ARTIST_BASIC.annual.priceId),
         fetchPrice(STRIPE_PRODUCTS.ARTIST_PRO.annual.priceId),
+        fetchPrice(STRIPE_PRODUCTS.ARTIST_PRO.monthly.priceId),
       ]);
 
       return {
@@ -5461,7 +5518,11 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
         },
         pro: {
           annual: proAnnual,
+          monthly: proMonthly,
+          // Annual-only perk. The UI reads this to decide whether to show
+          // "7-day free trial" against a given interval.
           trialDays: STRIPE_PRODUCTS.ARTIST_PRO.annual.trialPeriodDays ?? 0,
+          monthlyTrialDays: STRIPE_PRODUCTS.ARTIST_PRO.monthly.trialPeriodDays ?? 0,
         },
       };
     }),
@@ -5487,13 +5548,16 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
       }),
 
     /**
-     * Create a Stripe Checkout session for the artist PRO plan — annual-only,
-     * includes the free trial (see STRIPE_PRODUCTS.ARTIST_PRO.annual.trialPeriodDays).
+     * Create a Stripe Checkout session for the artist PRO plan.
+     * $110/yr (with the 7-day trial) or $10.99/mo (no trial). Annual is the
+     * default when no interval is given, so every pre-existing caller keeps
+     * the behaviour it had before monthly came back on 2026-11-25.
      */
     createProCheckout: protectedProcedure
       .input(z.object({
         origin: z.string().url(),
         returnPath: z.string().optional(),
+        interval: z.enum(["month", "year"]).default("year"),
       }))
       .mutation(async ({ input, ctx }) => {
         const info = await getArtistSubscriptionInfo(ctx.user.id);
@@ -5503,6 +5567,7 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           origin: input.origin,
           stripeCustomerId: info?.stripeCustomerId ?? null,
           returnPath: input.returnPath,
+          interval: input.interval,
         });
         return { url, sessionId };
       }),

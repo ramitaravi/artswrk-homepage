@@ -687,7 +687,9 @@ export default function ProJobDetail() {
                         $110/yr →
                       </span>
                     </div>
-                    <p className="text-xs text-gray-400 mt-0.5">PRO jobs, partner discounts &amp; more</p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      PRO jobs, partner discounts &amp; more · or $10.99/mo
+                    </p>
                   </button>
                 </div>
               </div>

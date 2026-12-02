@@ -17,7 +17,8 @@
  *                     anything. Everyone else is dropped and counted.
  *
  * Plus EMAIL_REDIRECT_TO in server/email.ts, which reroutes every message to a
- * single inbox outside production.
+ * single inbox outside production, and loadProAudience() below, which caps how
+ * far a PRO job may reach even when sending is fully on.
  *
  * The policy is loaded ONCE per run and passed down, rather than each send
  * hitting the database. Loading it per recipient would be thousands of queries;
@@ -90,6 +91,50 @@ export async function loadSendPolicy(): Promise<SendPolicy> {
     allowlist: ALLOWLIST,
     reason: dbOn ? "the admin switch is ON" : "JOB_ALERTS_ENABLED is set for this process",
   };
+}
+
+/* ───────────────────────────── PRO AUDIENCE ───────────────────────────── */
+
+export const PRO_AUDIENCE_KEY = "pro_alerts_audience";
+
+/**
+ * Who a PRO job is allowed to reach.
+ *
+ *   proven — only artists we have successfully emailed at least once before.
+ *   all    — every eligible artist.
+ *
+ * This exists because PRO jobs go to the WHOLE artist list (see matching.ts),
+ * and on 2026-11-30 about 2,940 of those 6,526 addresses had never been
+ * successfully emailed at all: 2,913 came over from Bubble, and 2,273 of them
+ * are on gmail.com. Mailing that many unvalidated addresses in one run risks a
+ * bounce rate around 3-4% — above the 2-3% where Gmail starts throttling — and
+ * the damage would not stay inside job alerts. A throttled sending domain also
+ * delays booking confirmations and invoices to paying customers.
+ *
+ * So the default is `proven`, and it is deliberately the fail-safe: an absent
+ * row, an unreadable value or a database error all read as `proven`. Opening up
+ * to `all` has to be a deliberate act, the same as the master switch.
+ *
+ * Note what "proven" leans on. A `sent` row means SendGrid ACCEPTED the
+ * message, not that a human read it — but bounces and spam reports flow back
+ * through the webhook into email_suppressions, which every send already
+ * filters on. So "has been sent to, and is not suppressed" really does mean
+ * "we mailed this address and it did not blow up".
+ */
+export type ProAudience = "proven" | "all";
+
+export async function loadProAudience(): Promise<ProAudience> {
+  try {
+    const db = await getDb();
+    if (!db) return "proven";
+    const rows: any = await db.execute(
+      `SELECT settingValue FROM app_settings WHERE settingKey = '${PRO_AUDIENCE_KEY}' LIMIT 1`
+    );
+    const list: any[] = Array.isArray(rows) ? (Array.isArray(rows[0]) ? rows[0] : rows) : [];
+    return String(list[0]?.settingValue ?? "").trim().toLowerCase() === "all" ? "all" : "proven";
+  } catch {
+    return "proven";
+  }
 }
 
 export type SendDecision =

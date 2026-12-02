@@ -6,17 +6,30 @@
  *
  * Two populations come out of here and they are NOT interchangeable:
  *
- *   targeted  — passed the service-type AND distance tests. Presence of a
- *               targeted match is what causes a digest to be sent at all.
- *   broad     — eligible only, no service-type or distance test. PRO jobs with
- *               no service type mapped. Ride-along content: appears inside an
- *               email that a targeted match already earned, and can never
- *               trigger one on its own.
+ *   targeted  — passed the service-type AND distance tests. Regular jobs only.
+ *   broad     — eligible only: no service-type test, no distance test. EVERY
+ *               PRO job, whether or not it has a service type mapped.
  *
- * Getting that asymmetry wrong is the difference between "PRO jobs reach
- * everyone, free" and "everyone gets an email every day".
+ * PRO jobs went broad-to-everyone on 2026-11-30, restoring the reach the
+ * Bubble-era system had. Until then only UNMAPPED PRO jobs were broad, and a
+ * broad match could never trigger an email by itself — it rode along inside
+ * one that a targeted match had already earned. Both halves of that are gone;
+ * digest.ts carries the matching change to the send gate.
+ *
+ * Eligibility is now the ONLY thing standing between a PRO job and the entire
+ * artist list: jobEmailsEnabled, the legacy users.unsubscribe flag, and
+ * email_suppressions. Weakening any one of them mails everyone who ever opted
+ * out, so they are the lines in this file to leave alone.
+ *
+ * On top of eligibility sits the PRO AUDIENCE cap — see loadProAudience() in
+ * safety.ts. While it reads `proven` (the default), a PRO job reaches only
+ * artists we have successfully emailed before, which holds back the ~2,940
+ * never-validated Bubble addresses that would otherwise bounce in one burst.
+ * It applies to PRO jobs only: regular jobs have always been narrow enough to
+ * reach cold addresses a few at a time, which is how a list warms up safely.
  */
 import { getDb } from "../db";
+import { loadProAudience, type ProAudience } from "./safety";
 import { distanceMiles, DEFAULT_RADIUS_MILES } from "@shared/location";
 
 /** One artist who should see a given job. */
@@ -33,7 +46,7 @@ export interface JobForMatching {
   /** jobs.id, or premium_jobs.id when isPro is set. */
   id: number;
   isPremium: boolean;
-  /** Bubble master_service_type id. Null on a PRO job = broad reach. */
+  /** Bubble master_service_type id. Ignored on a PRO job — always broad. */
   masterServiceTypeId: string | null;
   lat: number | null;
   lng: number | null;
@@ -68,17 +81,29 @@ function lngPadding(lat: number): number {
 /**
  * Artists who should receive this job.
  *
- * A job with no service type is broad-reach ONLY if it is a PRO job; a regular
- * job without one is a data error and matches nobody rather than broadcasting.
+ *   PRO job                        → every eligible artist. No service-type
+ *                                    test, no distance test.
+ *   Regular job, service type set  → targeted: service type AND within 50mi.
+ *   Regular job, no service type   → nobody. That is a data error, and
+ *                                    broadcasting it is far worse than
+ *                                    dropping it. Posting has required a
+ *                                    service type since 2026-08-29.
  */
-export async function findMatchingArtists(job: JobForMatching): Promise<{
+export async function findMatchingArtists(
+  job: JobForMatching,
+  /** The digest loads the audience once and passes it, rather than paying for
+   *  the same settings read on every job in the batch. Omitting it is safe —
+   *  it falls back to reading the policy, so no caller can skip the cap. */
+  opts: { proAudience?: ProAudience } = {},
+): Promise<{
   artists: MatchedArtist[];
   mode: "targeted" | "broad";
 }> {
   const db = await getDb();
   if (!db) return { artists: [], mode: "targeted" };
 
-  const broad = job.isPremium && !job.masterServiceTypeId;
+  // Every PRO job is broad reach, mapped or not. Eligibility is the only test.
+  const broad = job.isPremium;
   if (!job.isPremium && !job.masterServiceTypeId) {
     // Regular job with no service type: never broadcast.
     return { artists: [], mode: "targeted" };
@@ -114,6 +139,18 @@ export async function findMatchingArtists(job: JobForMatching): Promise<{
 
   const ownerClause = job.ownerUserId != null ? `AND u.id <> ${job.ownerUserId}` : "";
 
+  // Warm-list cap on broad (PRO) reach only. A `sent` row means this address
+  // has taken a message from us before without bouncing since — bounces would
+  // have landed in email_suppressions, which is filtered above. Regular
+  // targeted jobs are exempt: they reach a few hundred at most, so they are
+  // what gradually warms a cold address in the first place.
+  const audience = broad ? (opts.proAudience ?? (await loadProAudience())) : "all";
+  const provenClause =
+    broad && audience === "proven"
+      ? `AND EXISTS (SELECT 1 FROM email_send_log w
+                     WHERE w.userId = u.id AND w.status = 'sent')`
+      : "";
+
   const rows: any = await db.execute(`
     SELECT u.id, u.email, u.firstName, u.name, u.planTier, u.artswrkPro,
            u.locationLat, u.locationLng
@@ -132,6 +169,7 @@ export async function findMatchingArtists(job: JobForMatching): Promise<{
       ${boxClause}
       ${appliedClause}
       ${logClause}
+      ${provenClause}
   `);
 
   const list: any[] = Array.isArray(rows) ? (Array.isArray(rows[0]) ? rows[0] : rows) : [];

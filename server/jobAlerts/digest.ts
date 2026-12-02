@@ -8,13 +8,21 @@
  * this?"), but an email is per-artist ("what does she get?"), so jobs are
  * matched first and the results pivoted into one bucket per artist. Sending
  * per-job instead would mean ten separate emails on a busy day.
+ *
+ * 2026-11-30: a PRO job now reaches every artist who has not opted out, and
+ * triggers an email on its own. It used to be content only — it rode along in
+ * a digest that a targeted regular-job match had already earned, so an artist
+ * with a quiet day heard nothing. The practical effect of the change is that a
+ * day with a pending PRO job mails the WHOLE eligible artist list rather than
+ * the few hundred with a regular match, which is the intended reach but also
+ * the reason app_settings.job_alerts_enabled matters more than it used to.
  */
 import { getDb } from "../db";
 import { sendHtmlEmail, ASM_GROUP_JOB_ALERTS } from "../email";
 import { findMatchingArtists, type JobForMatching, type MatchedArtist } from "./matching";
 import { renderDigest, renderProDigest, type DigestData } from "./templates";
 import { toJobCard, toProCard } from "./format";
-import { decideSend, describeMode, loadSendPolicy } from "./safety";
+import { decideSend, describeMode, loadSendPolicy, loadProAudience, type ProAudience } from "./safety";
 import { unsubscribeUrl } from "./unsubscribe";
 import { digestModeFor, DIGEST_SCHEDULE_KEY, shouldRenderProDigest, type DigestMode } from "./digestSchedule";
 import { easternDateString } from "../reminderWindow";
@@ -29,6 +37,8 @@ export interface DigestResult {
   mode: string;
   /** combined, pro or jobs — from app_settings.job_alerts_schedule for today's Eastern date. */
   digestMode: DigestMode;
+  /** How far PRO jobs were allowed to reach — app_settings.pro_alerts_audience. */
+  proAudience: ProAudience;
   /** True when nothing was sent, logged or marked. */
   dryRun: boolean;
   /** Dry runs only: one rendered email per kind of recipient, for review. */
@@ -44,8 +54,10 @@ export interface DigestResult {
     email: string;
     firstName: string;
     isPro: boolean;
-    targeted: number;
-    ridealong: number;
+    /** Regular jobs that passed the service-type and distance tests. */
+    jobs: number;
+    /** PRO jobs. Every eligible artist gets every one of them. */
+    pro: number;
     subject: string;
     willSend: boolean;
     reason?: string;
@@ -54,9 +66,10 @@ export interface DigestResult {
 
 type Bucket = {
   artist: MatchedArtist;
+  /** Regular jobs, service-type and distance matched. */
   targetedJobs: any[];
-  targetedPro: any[];
-  ridealongPro: any[];
+  /** PRO jobs. No longer split by match mode — every one is broad reach. */
+  proJobs: any[];
 };
 
 /** The live site. The old default was app.artswrk.com, the pre-cutover host —
@@ -103,17 +116,19 @@ export async function runDigest(opts: RunOptions = {}): Promise<DigestResult> {
   const policy = await loadSendPolicy();
   const db = await getDb();
   const empty: DigestResult = {
-    mode: describeMode(policy), digestMode: opts.mode ?? "combined", dryRun,
+    mode: describeMode(policy), digestMode: opts.mode ?? "combined", proAudience: "proven", dryRun,
     pendingJobs: 0, pendingProJobs: 0, recipients: 0, sent: 0, skipped: 0, plan: [],
   };
   if (!db) return empty;
+
+  // Loaded once and handed to every match, so one settings read covers the run.
+  const proAudience = await loadProAudience();
 
   // One-off schedule: a PRO-only day leaves regular jobs queued, and vice versa.
   const scheduleRows: any = await db.execute(
     `SELECT settingValue FROM app_settings WHERE settingKey = '${DIGEST_SCHEDULE_KEY}' LIMIT 1`);
   const digestMode: DigestMode = opts.mode
     ?? digestModeFor(unwrap(scheduleRows)[0]?.settingValue, easternDateString(new Date()));
-  const proCap = digestMode === "pro" ? MAX_PRO_ITEMS_PRO_ONLY : MAX_PRO_ITEMS;
 
   // Pending regular jobs that are still hiring — a weekly job stays in after its
   // first class (see stillHiring.ts); a one-off whose date passed does not.
@@ -150,7 +165,7 @@ export async function runDigest(opts: RunOptions = {}): Promise<DigestResult> {
   const buckets = new Map<number, Bucket>();
   const put = (a: MatchedArtist, key: keyof Omit<Bucket, "artist">, row: any) => {
     let b = buckets.get(a.userId);
-    if (!b) { b = { artist: a, targetedJobs: [], targetedPro: [], ridealongPro: [] }; buckets.set(a.userId, b); }
+    if (!b) { b = { artist: a, targetedJobs: [], proJobs: [] }; buckets.set(a.userId, b); }
     b[key].push(row);
   };
 
@@ -159,13 +174,14 @@ export async function runDigest(opts: RunOptions = {}): Promise<DigestResult> {
     for (const a of artists) put(a, "targetedJobs", j);
   }
   for (const p of proJobs) {
-    const { artists, mode } = await findMatchingArtists(toMatchable(p, true));
-    for (const a of artists) put(a, mode === "broad" ? "ridealongPro" : "targetedPro", p);
+    const { artists } = await findMatchingArtists(toMatchable(p, true), { proAudience });
+    for (const a of artists) put(a, "proJobs", p);
   }
 
   const result: DigestResult = {
     mode: describeMode(policy),
     digestMode,
+    proAudience,
     dryRun,
     ...(dryRun ? { samples: [] } : {}),
     pendingJobs: jobs.length,
@@ -174,18 +190,23 @@ export async function runDigest(opts: RunOptions = {}): Promise<DigestResult> {
   };
 
   for (const b of buckets.values()) {
-    const targetedCount = b.targetedJobs.length + b.targetedPro.length;
-    // THE GATE. Ride-along PRO jobs are content, never a trigger — an artist
-    // with only ride-along matches gets nothing today.
-    if (targetedCount === 0) continue;
+    // THE GATE. A PRO job is a trigger in its own right, so an artist with no
+    // regular match still hears about one. Until 2026-11-30 this line required
+    // a targeted match and dropped anyone whose day was PRO-only.
+    if (b.targetedJobs.length === 0 && b.proJobs.length === 0) continue;
 
     result.recipients++;
 
     const ordered = [...b.targetedJobs].sort(compareJobs);
     const cards = ordered.slice(0, MAX_JOB_CARDS).map((r) => toJobCard(r, appUrl()));
-    // Targeted PRO first — they actually matched this artist's services.
-    const pro = [...b.targetedPro, ...b.ridealongPro].slice(0, proCap)
-      .map((r) => toProCard(r, appUrl()));
+    // A PRO-only email is now the ordinary shape of a digest rather than the
+    // exception, so the PRO cap follows the template that actually renders:
+    // the roomier one when there are no regular job cards to share space with.
+    // shouldRenderProDigest is the one place that decides this, so the cap and
+    // the template can never disagree about which email is being built.
+    const proOnly = shouldRenderProDigest(digestMode, cards.length);
+    const proShown = b.proJobs.slice(0, proOnly ? MAX_PRO_ITEMS_PRO_ONLY : MAX_PRO_ITEMS);
+    const pro = proShown.map((r) => toProCard(r, appUrl()));
 
     const data: DigestData = {
       firstName: b.artist.firstName,
@@ -199,12 +220,12 @@ export async function runDigest(opts: RunOptions = {}): Promise<DigestResult> {
     };
     // An artist whose only matches today are PRO jobs gets the PRO email, never a
     // regular digest that reads "0 new jobs near you" (that went out on 2026-09-15).
-    const { subject, html } = shouldRenderProDigest(digestMode, cards.length) ? renderProDigest(data) : renderDigest(data);
+    const { subject, html } = proOnly ? renderProDigest(data) : renderDigest(data);
 
     const decision = decideSend(policy, b.artist.email);
     result.plan.push({
       userId: b.artist.userId, email: b.artist.email, firstName: b.artist.firstName,
-      isPro: b.artist.isPro, targeted: targetedCount, ridealong: b.ridealongPro.length,
+      isPro: b.artist.isPro, jobs: b.targetedJobs.length, pro: b.proJobs.length,
       subject, willSend: decision.send,
       ...(decision.send ? {} : { reason: decision.reason }),
     });
@@ -225,12 +246,13 @@ export async function runDigest(opts: RunOptions = {}): Promise<DigestResult> {
       unsubscribeUrl: data.unsubscribeUrl,
     });
 
-    // Log every job the artist saw — targeted AND ride-along. Without the
-    // ride-along rows those PRO jobs reappear in every future digest.
+    // Log every job the artist actually saw. Anything shown but unlogged comes
+    // back in the next digest, and anything logged but NOT shown is lost to
+    // that artist for good — so this list has to be exactly what was rendered.
     for (const j of ordered.slice(0, MAX_JOB_CARDS)) {
       await logSend(db, { jobId: j.id, userId: b.artist.userId, ok, messageId });
     }
-    for (const p of [...b.targetedPro, ...b.ridealongPro].slice(0, proCap)) {
+    for (const p of proShown) {
       await logSend(db, { premiumJobId: p.id, userId: b.artist.userId, ok, messageId });
     }
     if (ok) result.sent++; else result.skipped++;
@@ -242,6 +264,12 @@ export async function runDigest(opts: RunOptions = {}): Promise<DigestResult> {
   // as it found it.
   // Only the kind of job that went out is marked: on a PRO-only day the regular
   // jobs were never loaded, so they stay pending for the next run.
+  //
+  // A PRO job is retired even though the warm-list cap means it never reached
+  // the cold cohort. That is intentional: it is a queue, not a delivery
+  // guarantee, and leaving jobs pending so they could be re-sent later would
+  // mean re-sending to everyone already mailed too. If the cold artists are
+  // ever brought in, they get the PRO jobs live at that time, not a backlog.
   if (!simulating && !dryRun && policy.enabled) {
     if (jobs.length) {
       await db.execute(`UPDATE jobs SET networkStatus='sent_digest', networkSentAt=NOW()

@@ -426,6 +426,164 @@ function Pagination({ page, total, limit, onPage }: { page: number; total: numbe
 }
 
 // ─── Dashboard Overview ───────────────────────────────────────────────────────
+/**
+ * Marketplace booking value across the three reporting windows.
+ *
+ * Deliberately separate from the headline cards above: those are scoped to
+ * `bubbleSourcePresent` rows (a migration view, which excludes everything
+ * booked since the cutover), while this covers every live booking. Value is
+ * dated to when the work happens, so forward-booked work lands in the period
+ * it will be delivered rather than the month it was sold.
+ */
+function MarketplaceValuePanel() {
+  const { data, isLoading } = trpc.admin.marketplaceValue.useQuery();
+  const [showStored, setShowStored] = useState(false);
+
+  if (isLoading) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <div className="h-4 w-48 bg-gray-100 rounded animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+          {[0, 1, 2].map(i => <div key={i} className="h-36 bg-gray-50 rounded-xl animate-pulse" />)}
+        </div>
+      </div>
+    );
+  }
+  // A null payload means the DB was unreachable. Say so rather than rendering
+  // nothing, which reads as "this panel doesn't exist".
+  if (!data) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <h2 className="text-sm font-bold text-[#111] flex items-center gap-2">
+          <TrendingUp size={15} className="text-gray-300" />
+          Marketplace booking value
+        </h2>
+        <p className="text-[11px] text-gray-400 mt-1 flex items-center gap-1.5">
+          <AlertCircle size={12} className="text-amber-500" />
+          Couldn't load booking value — the database was unreachable.
+        </p>
+      </div>
+    );
+  }
+
+  const ROWS = [
+    { key: "revenueCents", label: "Revenue", hint: "What studios pay — rate + reimbursements + 5%" },
+    { key: "artistPayoutCents", label: "Artist payouts", hint: "Artists receive 100% of their rate" },
+    { key: "postFeeRevenueCents", label: "Post-fee revenue", hint: "Revenue minus payouts — what Artswrk keeps" },
+  ] as const;
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+      <div className="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-sm font-bold text-[#111] flex items-center gap-2">
+            <TrendingUp size={15} className="text-[#F25722]" />
+            Marketplace booking value
+          </h2>
+          <p className="text-[11px] text-gray-400 mt-0.5">
+            All live bookings, dated to when the work happens. Cancelled and deleted excluded.
+          </p>
+        </div>
+        {data.undatedUnits > 0 && (
+          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded-full flex items-center gap-1">
+            <AlertCircle size={11} />
+            {data.undatedUnits} undated, excluded
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-gray-100">
+        {data.windows.map(w => (
+          <div key={w.key} className="p-5 min-w-0">
+            <p className="text-xs font-bold text-[#111]">{w.label}</p>
+            <p className="text-[10px] text-gray-400 mb-3">
+              {w.total.units.toLocaleString()} booking{w.total.units === 1 ? "" : "s"}
+              {w.future.units > 0 && <> · {w.future.units.toLocaleString()} still ahead</>}
+            </p>
+
+            {ROWS.map(r => (
+              <div key={r.key} className="mb-3 last:mb-0">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] text-gray-500 font-medium">{r.label}</span>
+                  <span className={`text-base font-black leading-none ${r.key === "postFeeRevenueCents" ? "text-green-600" : "text-[#111]"}`}>
+                    {fmt$(w.total[r.key])}
+                  </span>
+                </div>
+                <div className="flex items-center justify-end gap-2 mt-0.5 text-[10px] text-gray-400">
+                  <span title="Work already delivered">{fmt$(w.occurred[r.key])} done</span>
+                  <span className="text-gray-200">|</span>
+                  <span title="Booked but not yet delivered">{fmt$(w.future[r.key])} ahead</span>
+                </div>
+              </div>
+            ))}
+
+            <div className="mt-3 pt-3 border-t border-gray-50 text-[10px] text-gray-400 space-y-0.5">
+              <p>Legacy {fmt$(w.legacyRevenueCents)} · native {fmt$(w.nativeRevenueCents)}</p>
+              <p>Reimbursements {fmt$(w.total.reimbursementCents)} (pass-through)</p>
+              <p>{w.paidUnits.toLocaleString()} of {w.total.units.toLocaleString()} marked paid</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="px-5 py-3 border-t border-gray-100 bg-gray-50/60">
+        <button
+          onClick={() => setShowStored(v => !v)}
+          className="text-[11px] font-semibold text-gray-500 hover:text-gray-700 flex items-center gap-1"
+        >
+          <ChevronDown size={12} className={`transition-transform ${showStored ? "rotate-180" : ""}`} />
+          Stored columns (grossProfit, stripeFee, postFeeRevenue)
+        </button>
+
+        {showStored && (
+          <div className="mt-3 space-y-3">
+            <div className="flex gap-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-100 rounded-lg p-3">
+              <AlertCircle size={14} className="flex-shrink-0 mt-0.5 text-amber-600" />
+              <div className="space-y-1">
+                <p><strong>These are not the numbers to report.</strong> They are shown only so their coverage is visible.</p>
+                <p><strong>stripeFee</strong> and <strong>postFeeRevenue</strong> are Bubble-era columns — no live code writes either, so they are empty for anything booked since the cutover.</p>
+                <p><strong>grossProfit</strong> holds two definitions: <em>clientRate − artistRate − stripeFee</em> on Bubble rows, but the 5% Connect application fee (Stripe's own cost not deducted) on native rows. It is never written at all for recurring bookings.</p>
+                <p>Note <strong>postFeeRevenue</strong> means "after Stripe's fee", <em>before</em> paying the artist — not after payouts.</p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-gray-200 text-left text-gray-500">
+                    <th className="py-2 pr-3 font-semibold">Window</th>
+                    <th className="py-2 pr-3 font-semibold">grossProfit</th>
+                    <th className="py-2 pr-3 font-semibold">stripeFee</th>
+                    <th className="py-2 font-semibold">postFeeRevenue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.windows.map(w => (
+                    <tr key={w.key} className="border-b border-gray-100 last:border-0">
+                      <td className="py-2 pr-3 text-gray-600">{w.label}</td>
+                      {([
+                        ["grossProfitCents", "grossProfitPopulated"],
+                        ["stripeFeeCents", "stripeFeePopulated"],
+                        ["postFeeRevenueCents", "postFeeRevenuePopulated"],
+                      ] as const).map(([sumKey, popKey]) => (
+                        <td key={sumKey} className="py-2 pr-3">
+                          <span className="font-semibold text-[#111]">{fmt$(w.stored[sumKey])}</span>
+                          <span className={`ml-1.5 text-[10px] ${w.stored[popKey] === 0 ? "text-red-500 font-semibold" : "text-gray-400"}`}>
+                            {w.stored[popKey]}/{w.stored.bookingsDated} set
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function DashboardSection() {
   const { data: stats, isLoading } = trpc.admin.overview.useQuery();
   const [paymentsPage, setPaymentsPage] = useState(1);
@@ -448,6 +606,9 @@ function DashboardSection() {
         <StatCard label="Bookings" value={(stats?.totalBookings ?? 0).toLocaleString()} icon={<BookOpen size={18} />} accent="bg-blue-50 text-blue-600" />
         <StatCard label="Future Revenue" value={fmt$(stats?.futureRevenueCents ?? 0)} icon={<Calendar size={18} />} accent="bg-purple-50 text-purple-600" />
       </div>
+
+      {/* Marketplace booking value by reporting window */}
+      <MarketplaceValuePanel />
 
       {/* User breakdown */}
       <div className="grid grid-cols-2 gap-4">
@@ -634,7 +795,7 @@ function AdminArtistForm({
   const [sendWelcome, setSendWelcome] = useState(true);
   const [welcomeSubject, setWelcomeSubject] = useState("Welcome to Artswrk! 🎉");
   const [welcomeHtml, setWelcomeHtml] = useState(
-    `<p>Hey ${firstName || "there"},</p><p>The Artswrk Team here — so glad we connected!</p><p>Artswrk is the platform connecting artists to work. So excited to get you on our roster!</p><p>We've added you to our email list, so you'll get regular job updates from us. Below are your next steps:</p><ol><li><strong>Create your password:</strong> Go to <a href="https://artswrk.com/app">artswrk.com/app</a> - Using your email address, create a password and login.</li><li><strong>Complete your profile:</strong> We added key details for you, but we want to know more! Add your resume, bio, and anything else that will help you get booked.</li><li><strong>Submit to open jobs:</strong> Check out the jobs board and send in a submission if you are interested and available. Not seeing any for you just yet? No worries — we are adding new clients every single day and will email you new opportunities.</li><li><strong>Once you're booked:</strong> Artswrk handles all payments &amp; 1099s on behalf of you and the client, so you can focus on WRK.</li><li><strong>Join Artswrk PRO:</strong> To get first dibs on higher-paying jobs, plus access to thousands in partner benefits, upgrade your account for $110/year — annual only, and it starts with a 7-day free trial.</li></ol><p>If you have any questions, feel free to reply back to this email anytime. Artswrk is committed to innovating how you make money as an artist, and we are so thrilled to have you on the platform.</p><p>Talk soon,<br/>Nick Silverio &amp; Ramita Ravi<br/>Co-Founders, Artswrk</p>`
+    `<p>Hey ${firstName || "there"},</p><p>The Artswrk Team here — so glad we connected!</p><p>Artswrk is the platform connecting artists to work. So excited to get you on our roster!</p><p>We've added you to our email list, so you'll get regular job updates from us. Below are your next steps:</p><ol><li><strong>Create your password:</strong> Go to <a href="https://artswrk.com/app">artswrk.com/app</a> - Using your email address, create a password and login.</li><li><strong>Complete your profile:</strong> We added key details for you, but we want to know more! Add your resume, bio, and anything else that will help you get booked.</li><li><strong>Submit to open jobs:</strong> Check out the jobs board and send in a submission if you are interested and available. Not seeing any for you just yet? No worries — we are adding new clients every single day and will email you new opportunities.</li><li><strong>Once you're booked:</strong> Artswrk handles all payments &amp; 1099s on behalf of you and the client, so you can focus on WRK.</li><li><strong>Join Artswrk PRO:</strong> To get first dibs on higher-paying jobs, plus access to thousands in partner benefits, upgrade your account for $110/year, which starts with a 7-day free trial — or $10.99/month if you&#39;d rather go month to month.</li></ol><p>If you have any questions, feel free to reply back to this email anytime. Artswrk is committed to innovating how you make money as an artist, and we are so thrilled to have you on the platform.</p><p>Talk soon,<br/>Nick Silverio &amp; Ramita Ravi<br/>Co-Founders, Artswrk</p>`
   );
 
   // Picking an artist type auto-selects its associated service types as a
@@ -6767,6 +6928,10 @@ function JobAlertsSwitch() {
   const setEnabled = trpc.admin.setJobAlertEnabled.useMutation({
     onSuccess: () => { setConfirming(false); utils.admin.getJobAlertStatus.invalidate(); },
   });
+  const [wideningReach, setWideningReach] = useState(false);
+  const setAudience = trpc.admin.setProAudience.useMutation({
+    onSuccess: () => { setWideningReach(false); utils.admin.getJobAlertStatus.invalidate(); },
+  });
 
   if (isLoading || !data) {
     return <div className="rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-400">Loading job alert status…</div>;
@@ -6848,6 +7013,83 @@ function JobAlertsSwitch() {
             Turning this on means the next 1pm run emails every artist who matches them, and any
             job posted within 48 hours of its start goes out immediately.
             {data.allowlist.length === 0 && " No allowlist is set, so these go to real artists."}
+          </div>
+        )}
+      </div>
+
+      {/* PRO jobs go to the whole artist list, so how far "the whole list" goes
+          is a decision in its own right, not a detail of the master switch. */}
+      <div className="border-t border-gray-100 px-6 py-5">
+        <div className="flex items-start justify-between gap-6 flex-wrap">
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-[#111] mb-1">
+              PRO jobs reach{" "}
+              {data.proAudience === "proven"
+                ? `${data.proReachProven.toLocaleString()} artists`
+                : `all ${data.proReachAll.toLocaleString()} artists`}
+            </h3>
+            <p className="text-sm text-gray-500 max-w-xl leading-relaxed">
+              {data.proAudience === "proven" ? (
+                <>
+                  Only artists who have received an email from us before. This holds back{" "}
+                  <b>{(data.proReachAll - data.proReachProven).toLocaleString()}</b> addresses that
+                  have never been successfully emailed — mostly accounts migrated from Bubble, and
+                  mostly Gmail. Sending to all of them at once risks a bounce spike that would slow
+                  delivery of every Artswrk email, booking confirmations included.
+                </>
+              ) : (
+                <>
+                  Every eligible artist, including{" "}
+                  <b>{(data.proReachAll - data.proReachProven).toLocaleString()}</b> who have never
+                  been successfully emailed. Watch bounce and complaint rates after the next PRO
+                  send; bounces are suppressed automatically, but a spike affects all Artswrk email.
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex-shrink-0">
+            {data.proAudience === "all" ? (
+              <button
+                onClick={() => setAudience.mutate({ audience: "proven" })}
+                disabled={setAudience.isPending}
+                className="px-4 py-2 rounded-xl text-sm font-bold border-2 border-gray-200 text-gray-700 hover:border-gray-300 transition-colors"
+              >
+                {setAudience.isPending ? "Saving…" : "Limit to emailed before"}
+              </button>
+            ) : wideningReach ? (
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setAudience.mutate({ audience: "all" })}
+                  disabled={setAudience.isPending}
+                  className="px-4 py-2 rounded-xl text-sm font-bold text-white disabled:opacity-40"
+                  style={{ background: "linear-gradient(90deg,#ec008c,#ff7171)" }}
+                >
+                  {setAudience.isPending ? "Saving…" : "Yes, include them"}
+                </button>
+                <button onClick={() => setWideningReach(false)}
+                  className="px-3 py-2 rounded-xl text-sm font-semibold text-gray-500 hover:text-gray-700">
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setWideningReach(true)}
+                className="px-4 py-2 rounded-xl text-sm font-bold border-2 border-gray-200 text-gray-700 hover:border-gray-300 transition-colors"
+              >
+                Include all artists
+              </button>
+            )}
+          </div>
+        </div>
+
+        {wideningReach && data.proAudience === "proven" && (
+          <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 leading-relaxed">
+            <b>This adds {(data.proReachAll - data.proReachProven).toLocaleString()} never-validated
+            addresses to every future PRO job send.</b>{" "}
+            If a tenth of them are dead, that is a bounce rate high enough for Gmail to start
+            throttling the domain — which would delay booking confirmations and invoices, not just
+            job alerts. Safer to validate that list first, or let regular job alerts warm it up.
           </div>
         )}
       </div>

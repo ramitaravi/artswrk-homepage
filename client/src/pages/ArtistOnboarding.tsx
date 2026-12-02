@@ -804,11 +804,16 @@ function Step4Plan({
             </div>
             <span className="font-bold text-sm text-[#111]">PRO</span>
           </div>
-          {/* Annual-only since 2026-08-28. */}
+          {/* Monthly came back 2026-11-25. This card still leads with annual —
+              it's the cheaper way to buy PRO and the only one with the trial —
+              and names monthly underneath so the choice is visible. The real
+              interval picker lives on the plan page, where checkout happens. */}
           <p className="text-2xl font-black text-[#111] mb-0.5">
             $110<span className="text-sm font-normal text-gray-400">/year</span>
           </p>
-          <p className="text-xs text-gray-400 mb-3">Starts with a 7-day free trial</p>
+          <p className="text-xs text-gray-400 mb-3">
+            Starts with a 7-day free trial · or $10.99/month, no trial
+          </p>
           <ul className="space-y-1.5 mb-4 flex-1">
             {["Everything in Basic", "Unlimited job applications", "Priority in search results", "PRO badge on profile", "Access competition jobs", "Dedicated support"].map((f) => (
               <li key={f} className="flex items-start gap-1.5 text-xs text-gray-600">

@@ -6,7 +6,7 @@
  * quick links to PRO surfaces.
  */
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -75,18 +75,26 @@ export default function ArtistSettingsPlan() {
   const hasStripeCustomer = !!planData?.stripeCustomerId;
   const isBusy = createBasicCheckout.isPending || createProCheckout.isPending || createPortal.isPending;
 
+  // PRO bills annually or monthly (monthly returned 2026-11-25). Annual is
+  // preselected: it's cheaper over a year and the only one with the trial.
+  const [proInterval, setProInterval] = useState<"month" | "year">("year");
+
   function handlePrimaryAction() {
     const managing = (currentPlan === "pro" || currentPlan === "basic") && hasStripeCustomer;
     openTab(() => managing
       ? createPortal.mutate({ origin: window.location.origin })
-      : createProCheckout.mutate({ origin: window.location.origin }));
+      : createProCheckout.mutate({ origin: window.location.origin, interval: proInterval }));
   }
 
   const primaryLabel = currentPlan === "free" ? "Unlock PRO" : "Manage Subscription";
 
   const basicPrice = pricingLoading ? "…" : pricingData?.basic?.annual?.dollars ?? "$30";
   const proAnnual = pricingLoading ? "…" : pricingData?.pro?.annual?.dollars ?? "$110";
+  const proMonthly = pricingLoading ? "…" : pricingData?.pro?.monthly?.dollars ?? "$10.99";
+  // Annual-only perk — the badge and the fine print below both key off the
+  // selected interval so monthly never advertises a trial it doesn't get.
   const trialDays = pricingData?.pro?.trialDays ?? 0;
+  const annualSelected = proInterval === "year";
 
   if (planLoading) {
     return (
@@ -163,13 +171,53 @@ export default function ArtistSettingsPlan() {
             <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500 bg-gray-100 px-3 py-1 rounded-full flex-shrink-0">
               Current Plan
             </span>
-          ) : trialDays > 0 ? (
+          ) : annualSelected && trialDays > 0 ? (
             <span className="text-[10px] font-bold uppercase tracking-wide text-white bg-[#ec008c] px-3 py-1 rounded-full flex-shrink-0">
               {trialDays}-Day Free Trial
             </span>
           ) : null}
         </div>
-        <PricePill>{proAnnual}/year unlock</PricePill>
+
+        {currentPlan !== "pro" && (
+          <div
+            role="radiogroup"
+            aria-label="PRO billing interval"
+            className="flex gap-1 p-1 bg-gray-100 rounded-xl mt-3 mb-1 w-fit"
+          >
+            {([
+              { value: "year", label: "Annual" },
+              { value: "month", label: "Monthly" },
+            ] as const).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={proInterval === opt.value}
+                onClick={() => setProInterval(opt.value)}
+                className={`text-xs font-bold px-4 py-1.5 rounded-lg transition-all ${
+                  proInterval === opt.value
+                    ? "bg-white text-[#111] shadow-sm"
+                    : "text-gray-500 hover:text-[#111]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <PricePill>
+          {annualSelected ? `${proAnnual}/year unlock` : `${proMonthly}/month`}
+        </PricePill>
+        {currentPlan !== "pro" && (
+          <p className="text-xs text-gray-500 -mt-1 mb-3">
+            {annualSelected
+              ? trialDays > 0
+                ? `Starts with a ${trialDays}-day free trial. One booking pays the year off.`
+                : "One booking pays the year off."
+              : `Cancel anytime, no trial. ${proAnnual}/year works out cheaper.`}
+          </p>
+        )}
         <ul className="space-y-2">
           {PRO_FEATURES.map((f) => (
             <li key={f} className="flex items-start gap-2 text-[15px] text-[#111]">

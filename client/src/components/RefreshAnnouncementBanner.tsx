@@ -75,8 +75,8 @@ export default function RefreshAnnouncementBanner({ variant }: { variant: "artis
                 <strong className="text-[#111]">No more commission</strong> — in an effort to get you connected with more clients and the work you love, we've made the Artswrk platform completely commission free! Feel free to talk freely about rates and more.
               </li>
               <li>
-                <strong className="text-[#111]">Annual Unlock:</strong> and it's cheaper than ever — PRO is now <b>$9.16/mo</b> billed annually ($110/yr), down from the old $10.99/mo plan. Access PRO with a 7 day free trial for more connections, more flexibility, and more opportunities.{" "}
-                <PlanLink href="/app/settings" accent={accent}>Subscribe or upgrade to annual →</PlanLink>
+                <strong className="text-[#111]">Pick your plan:</strong> PRO is <b>$110/yr</b> — that's $9.16/mo billed annually, and it starts with a 7 day free trial. Prefer to go month to month? <b>$10.99/mo</b>, cancel anytime. Either way you get more connections, more flexibility, and more opportunities.{" "}
+                <PlanLink href="/app/settings" accent={accent}>Subscribe or upgrade →</PlanLink>
               </li>
               <li>
                 <strong className="text-[#111]">Benefits Portal:</strong> we're thrilled to share our brand new benefits portal! Get access to thousands in partner discounts from studios like Broadway Dance Center to the curriculum and software you need to power your arts career. For Artswrk PRO members only.{" "}

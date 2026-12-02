@@ -58,12 +58,12 @@ export async function applyCheckoutSessionCompleted(session: any): Promise<void>
   const userId = session.metadata?.user_id ? parseInt(session.metadata.user_id) : null;
   const eventType = session.metadata?.type;
 
-  // Boost and client_job_unlock checkouts both carry job_id (to know which
-  // job they're for), but neither one is "a new job was posted" — they used
-  // to fall into the block below anyway, silently re-activating an
-  // already-active job and sending the wrong "Your job is live!" email
-  // instead of ever recording the actual payment (no case existed for
-  // either event type until now).
+  // Boost, client_job_unlock and enterprise_job_unlock checkouts all carry
+  // job_id (to know which job they're for), but none of them is "a new job was
+  // posted" — they used to fall into the block below anyway, silently
+  // re-activating an already-active job and sending the wrong "Your job is
+  // live!" email instead of ever recording the actual payment (no case existed
+  // for any of these event types until now).
   if (jobId && eventType === "boost") {
     const dailyBudget = session.metadata?.daily_budget ? parseFloat(session.metadata.daily_budget) : 10;
     const durationDays = session.metadata?.duration_days ? parseInt(session.metadata.duration_days) : 7;
@@ -80,6 +80,25 @@ export async function applyCheckoutSessionCompleted(session: any): Promise<void>
     });
     if (session.customer) await saveClientStripeCustomerId(userId, session.customer);
     console.log(`[Checkout] Unlocked job ${jobId} for client ${userId}`);
+  } else if (jobId && eventType === "enterprise_job_unlock" && userId) {
+    // Recording this must NOT depend on `session.customer`. The unlock session
+    // is created with `customer_creation: "if_required"`, so a plain card
+    // payment comes back with `customer: null` — and while this lived in the
+    // customer-gated branch further down, that meant the charge succeeded, no
+    // unlock row was written, and the buyer was left staring at a job they had
+    // just paid $150 to see. Every enterprise unlock ever attempted through
+    // Stripe failed this way; the only rows in the table were backfilled by
+    // hand. recordEnterpriseJobUnlock dedupes on (clientUserId, jobId), so the
+    // webhook and the verify-session fallback can both call this safely.
+    await recordEnterpriseJobUnlock({
+      clientUserId: userId,
+      jobId,
+      stripeSessionId: session.id,
+      stripePaymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : null,
+      amountCents: session.amount_total ?? 15000,
+    });
+    if (session.customer) await saveEnterpriseStripeCustomerId(userId, session.customer);
+    console.log(`[Checkout] Unlocked enterprise job ${jobId} for user ${userId}`);
   } else if (jobId) {
     await activateJob(jobId);
     console.log(`[Checkout] Activated job ${jobId}`);
@@ -128,7 +147,11 @@ export async function applyCheckoutSessionCompleted(session: any): Promise<void>
     }
   }
 
-  if (userId && session.customer) {
+  // An enterprise unlock's customer belongs on enterpriseStripeCustomerId (set
+  // above), not here: filing it under the client column is what makes an
+  // account look like it has two unrelated Stripe identities when the
+  // subscription reconciliation joins the two together.
+  if (userId && session.customer && eventType !== "enterprise_job_unlock") {
     await saveClientStripeCustomerId(userId, session.customer);
   }
 
@@ -154,25 +177,11 @@ export async function applyCheckoutSessionCompleted(session: any): Promise<void>
     if (session.customer && !["artist_pro_subscription", "artist_basic_subscription", "enterprise_subscription"].includes(eventType)) {
       await saveClientStripeCustomerId(userId, session.customer);
     }
-  } else if (userId && session.customer && !session.subscription) {
-    if (eventType === "enterprise_job_unlock") {
-      // Record the job unlock
-      const unlockJobId = session.metadata?.job_id ? parseInt(session.metadata.job_id) : null;
-      if (unlockJobId) {
-        await recordEnterpriseJobUnlock({
-          clientUserId: userId,
-          jobId: unlockJobId,
-          stripeSessionId: session.id,
-          stripePaymentIntentId: session.payment_intent ?? null,
-          amountCents: session.amount_total ?? 15000,
-        });
-        await saveEnterpriseStripeCustomerId(userId, session.customer);
-        console.log(`[Checkout] Unlocked enterprise job ${unlockJobId} for user ${userId}`);
-      }
-    } else {
-      // One-time payment — save customer ID for client
-      await saveClientStripeCustomerId(userId, session.customer);
-    }
+  } else if (userId && session.customer && !session.subscription && eventType !== "enterprise_job_unlock") {
+    // One-time payment — save customer ID for client. enterprise_job_unlock is
+    // handled up top (and stores its customer id on the ENTERPRISE column), so
+    // it must not fall in here and be written to clientStripeCustomerId.
+    await saveClientStripeCustomerId(userId, session.customer);
   }
 
   // ── Admin Booking Period Payment ─────────────────────────────────────
