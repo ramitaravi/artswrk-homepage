@@ -160,7 +160,20 @@ export const STRIPE_PRODUCTS = {
       priceId: envOrLive("STRIPE_TEST_ARTIST_PRO_MONTHLY_PRICE_ID", STRIPE_TEST_FALLBACKS.ARTIST_PRO_LEGACY_MONTHLY, "price_1O7U0HA91H1fWNkKa9wA0v6X"),
       paymentLinkId: "plink_1OKZtSA91H1fWNkKgr12Dkow",
       interval: "month" as const,
-      /** Annual-only perk; spelled out here so nothing infers a trial. */
+      /** Annual-only perk; spelled out here so nothing infers a trial.
+       *
+       * DO NOT re-add a Stripe "subscription upsell" from this price to the
+       * annual one. Stripe's upsell puts a "Save $22 with annual billing"
+       * toggle on the monthly Checkout page, but per Stripe's own docs the
+       * trial length doesn't change when the customer flips it — the session
+       * was created from this price, with no trial, so they landed on $110
+       * paying immediately while the annual link next to it gave 7 free days.
+       * The trial is fixed at session creation and can't be made conditional
+       * on which price they pick, so one session can't serve both rules.
+       * The upsell was configured in the Dashboard on 2026-11-28 and removed
+       * on 2026-12-02 (POST /v1/prices/... 4:54:56 PM) to keep the trial
+       * annual-only. Both intervals are still offered side by side in the
+       * Settings plan picker, which creates the correct session for each. */
       trialPeriodDays: 0,
     },
   },
