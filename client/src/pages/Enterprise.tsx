@@ -8,7 +8,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { INQUIRY_DRAFT_KEY } from "@/lib/inquiryDraft";
 import Messages from "@/pages/dashboard/Messages";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
   LayoutDashboard,
   MessageSquare,
@@ -2864,9 +2864,15 @@ const ENTERPRISE_PRIORITY_ROLES = ["Dance Competition Staff", "Judge"];
 
 export default function Enterprise({ initialJobId, initialSection = "dashboard" }: { initialJobId?: number; initialSection?: string } = {}) {
   const { user, loading } = useAuth();
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
+  const search = useSearch();
   const [selectedJob, setSelectedJob] = useState<any>(null);
-  const [activeSection, setActiveSection] = useState(initialSection);
+  // /app, /app/messages and job links can remount Enterprise on navigation.
+  // Keep Browse Artists in the URL, on the existing base route only, so it
+  // survives remounts/history without conflicting with /enterprise/:jobId.
+  const activeSection = location === "/enterprise" && new URLSearchParams(search).get("section") === "artists"
+    ? "artists"
+    : initialSection;
   const utils = trpc.useUtils();
 
   function selectJob(job: any) {
@@ -2874,9 +2880,13 @@ export default function Enterprise({ initialJobId, initialSection = "dashboard" 
     navigate(`/enterprise/${job.id}`);
   }
 
-  function clearJob() {
+  function navigateSection(section: string) {
     setSelectedJob(null);
-    navigate("/enterprise");
+    navigate(section === "artists" ? "/enterprise?section=artists" : "/enterprise");
+  }
+
+  function clearJob() {
+    navigateSection("dashboard");
   }
 
   // Fetch the enterprise user data from DB (by ID to get full profile)
@@ -2941,10 +2951,7 @@ export default function Enterprise({ initialJobId, initialSection = "dashboard" 
       {/* Sidebar */}
       <Sidebar
         activeSection={activeSection}
-        onNavigate={(section) => {
-          setActiveSection(section);
-          clearJob();
-        }}
+        onNavigate={navigateSection}
       />
 
       {/* Main content */}
@@ -2952,7 +2959,7 @@ export default function Enterprise({ initialJobId, initialSection = "dashboard" 
         {activeSection === "messages" ? (
           <Messages />
         ) : activeSection === "settings" ? (
-          <EnterpriseBillingSettings onBack={() => setActiveSection("dashboard")} />
+          <EnterpriseBillingSettings onBack={clearJob} />
         ) : activeSection === "artists" ? (
           <Artists
             embedded

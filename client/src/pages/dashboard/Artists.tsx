@@ -5,7 +5,7 @@
  * My Artists: Applied / Hired / Favorites (same as Overview ArtistsTab)
  */
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import {
   Search, Users, ChevronRight, Loader2,
@@ -67,9 +67,26 @@ function getShortName(a: any): string {
 
 // ─── Artist Card (for My Artists tab) ────────────────────────────────────────
 
+function ArtistProfileAction({ artistId, onOpenArtist, className, children }: {
+  artistId: number;
+  onOpenArtist?: (artistId: number) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  // Embedded actions must not expose a client-shell href, even on modifier
+  // clicks. Standalone keeps real links (including open-in-new-tab behavior).
+  return onOpenArtist ? (
+    <button type="button" onClick={() => onOpenArtist(artistId)} className={className}>
+      {children}
+    </button>
+  ) : (
+    <Link href={`/app/artists/${artistId}`} className={className}>{children}</Link>
+  );
+}
+
 function ArtistCard({
   artistUserId, name, profilePicture, location, bio,
-  countLabel, isSaved, onToggleSave,
+  countLabel, isSaved, onToggleSave, onOpenArtist,
 }: {
   artistUserId: number | null | undefined;
   name: string;
@@ -79,6 +96,7 @@ function ArtistCard({
   countLabel?: string;
   isSaved: boolean;
   onToggleSave: () => void;
+  onOpenArtist?: (artistId: number) => void;
 }) {
   const url = fixUrl(profilePicture);
   const cityLine = formatLocation(location);
@@ -101,18 +119,16 @@ function ArtistCard({
 
         <div className="flex items-center gap-2 mt-3 flex-wrap">
           {artistUserId && (
-            <Link href={`/app/artists/${artistUserId}`}>
-              <button className="text-xs text-gray-600 border border-gray-300 rounded-full px-3 py-1 hover:border-gray-400 transition-colors">
-                Details
-              </button>
-            </Link>
+            <ArtistProfileAction artistId={artistUserId} onOpenArtist={onOpenArtist}
+              className="text-xs text-gray-600 border border-gray-300 rounded-full px-3 py-1 hover:border-gray-400 transition-colors">
+              Details
+            </ArtistProfileAction>
           )}
           {countLabel && artistUserId && (
-            <Link href={`/app/artists/${artistUserId}`}>
-              <button className="text-xs text-[#F25722] border border-[#F25722] rounded-full px-3 py-1 hover:bg-[#fff3ee] transition-colors flex items-center gap-1">
-                {countLabel} <ArrowRight size={11} />
-              </button>
-            </Link>
+            <ArtistProfileAction artistId={artistUserId} onOpenArtist={onOpenArtist}
+              className="text-xs text-[#F25722] border border-[#F25722] rounded-full px-3 py-1 hover:bg-[#fff3ee] transition-colors flex items-center gap-1">
+              {countLabel} <ArrowRight size={11} />
+            </ArtistProfileAction>
           )}
         </div>
       </div>
@@ -129,9 +145,9 @@ function ArtistCard({
           />
         </button>
         {artistUserId && (
-          <Link href={`/app/artists/${artistUserId}`}>
+          <ArtistProfileAction artistId={artistUserId} onOpenArtist={onOpenArtist}>
             <ChevronRight size={16} className="text-gray-300 hover:text-[#F25722] transition-colors" />
-          </Link>
+          </ArtistProfileAction>
         )}
       </div>
     </div>
@@ -142,7 +158,7 @@ function ArtistCard({
 
 type ArtistFilter = "applied" | "hired" | "favorites";
 
-function MyArtistsTab() {
+function MyArtistsTab({ onOpenArtist }: { onOpenArtist?: (artistId: number) => void }) {
   const [filter, setFilter] = useState<ArtistFilter>("applied");
 
   const { data: applicants, isLoading: appsLoading } = trpc.applicants.myApplicants.useQuery({ limit: 200 });
@@ -224,6 +240,7 @@ function MyArtistsTab() {
               countLabel={`Applied to you ${count} time${count !== 1 ? "s" : ""}`}
               isSaved={savedSet.has((a as any).artistUserId)}
               onToggleSave={() => (a as any).artistUserId && handleToggle((a as any).artistUserId)}
+              onOpenArtist={onOpenArtist}
             />
           ))}
         </div>
@@ -251,6 +268,7 @@ function MyArtistsTab() {
               countLabel={`Hired ${count} time${count !== 1 ? "s" : ""}`}
               isSaved={savedSet.has(b.artistUserId)}
               onToggleSave={() => b.artistUserId && handleToggle(b.artistUserId)}
+              onOpenArtist={onOpenArtist}
             />
           ))}
         </div>
@@ -277,6 +295,7 @@ function MyArtistsTab() {
             bio={s.artistBio}
             isSaved={true}
             onToggleSave={() => handleToggle(s.artistUserId)}
+            onOpenArtist={onOpenArtist}
           />
         ))}
       </div>
@@ -316,9 +335,8 @@ function MyArtistsTab() {
 
 // ─── Browse Artists Tab ───────────────────────────────────────────────────────
 
-function FeaturedStrip() {
+function FeaturedStrip({ onOpenArtist }: { onOpenArtist: (artistId: number) => void }) {
   const { data: featured = [] } = trpc.artists.getFeatured.useQuery();
-  const [, navigate] = useLocation();
 
   if (!featured.length) return null;
 
@@ -343,7 +361,7 @@ function FeaturedStrip() {
             <div
               key={a.id}
               className="flex-shrink-0 w-36 cursor-pointer group"
-              onClick={() => navigate(`/app/artists/${a.id}`)}
+              onClick={() => onOpenArtist(a.id)}
             >
               <div className="w-36 h-48 rounded-2xl overflow-hidden relative bg-gray-100">
                 {photo ? (
@@ -456,7 +474,7 @@ function BrowseArtistsTab({
       {/* Main content */}
       <div className="flex-1 min-w-0">
         {/* Featured strip — only when no active filters */}
-        {!search && !roleFilter && !affiliationFilter && !locationFilter.query && <FeaturedStrip />}
+        {!search && !roleFilter && !affiliationFilter && !locationFilter.query && <FeaturedStrip onOpenArtist={handleArtistClick} />}
 
         {/* Subscribe CTA — on-demand clients can browse but can't view full
             profiles or connect with artists until they subscribe */}
@@ -846,15 +864,7 @@ export default function Artists({
   const setTab = (t: Tab) =>
     embedded ? setEmbeddedTab(t) : navigate(t === "my" ? "/app/artists?tab=my" : "/app/artists");
 
-  // Embedded, an artist profile opens in place of the list, inside whatever
-  // shell is hosting us.
-  if (embedded && openArtistId !== null) {
-    return (
-      <div className="p-4 md:p-6 max-w-7xl mx-auto">
-        <ArtistProfile artistId={openArtistId} onBack={() => setOpenArtistId(null)} />
-      </div>
-    );
-  }
+  const showingProfile = embedded && openArtistId !== null;
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "browse", label: "Browse Artists" },
@@ -863,52 +873,60 @@ export default function Artists({
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto">
-      {/* Tab nav */}
-      <div className="flex items-center gap-1 bg-gray-100 rounded-2xl p-1 mb-8 w-fit">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={`px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
-              tab === t.key ? "bg-white text-[#111] shadow-sm" : "text-gray-500 hover:text-gray-700"
-            }`}
+      {/* Keep the active list mounted while an embedded profile is open, so
+          Back restores its filters, pagination, view mode, and selected tab. */}
+      <div hidden={showingProfile}>
+        {/* Tab nav */}
+        <div className="flex items-center gap-1 bg-gray-100 rounded-2xl p-1 mb-8 w-fit">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setTab(t.key)}
+              className={`px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                tab === t.key ? "bg-white text-[#111] shadow-sm" : "text-gray-500 hover:text-gray-700"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Browse is a teaser, not a wall. It was behind a full PremiumGate, which
+            showed a free account nothing at all — and the roster is the single
+            most persuasive thing we have. The tab already gates the part that
+            matters (opening a profile or messaging prompts the upgrade), and the
+            pricing source of truth puts "browse artists sitewide" on every client
+            tier, with favourites as the Premium line. So: show the grid, sell on
+            top of it. */}
+        {tab === "browse" && (
+          <BrowseArtistsTab
+            initialRole={defaultRole}
+            priorityRoles={priorityRoles}
+            onOpenArtist={embedded ? setOpenArtistId : undefined}
+          />
+        )}
+
+        {/* My Artists stays a hard gate: favouriting and saved rosters are the
+            Premium line in the pricing doc, and there's nothing to preview until
+            someone has one. */}
+        {tab === "my" && (
+          <PremiumGate
+            title="Keep your own roster of artists"
+            blurb="The teachers who already work for you, in one place — who applied, who you hired, and the favourites you want back."
+            bullets={[
+              "Everyone who has applied to your jobs, in one list",
+              "Every artist you have hired, with their history",
+              "Favourite the ones you trust and rebook them fast",
+              "Message any of them directly from your roster",
+            ]}
           >
-            {t.label}
-          </button>
-        ))}
+            <MyArtistsTab onOpenArtist={embedded ? setOpenArtistId : undefined} />
+          </PremiumGate>
+        )}
       </div>
 
-      {/* Browse is a teaser, not a wall. It was behind a full PremiumGate, which
-          showed a free account nothing at all — and the roster is the single
-          most persuasive thing we have. The tab already gates the part that
-          matters (opening a profile or messaging prompts the upgrade), and the
-          pricing source of truth puts "browse artists sitewide" on every client
-          tier, with favourites as the Premium line. So: show the grid, sell on
-          top of it. */}
-      {tab === "browse" && (
-        <BrowseArtistsTab
-          initialRole={defaultRole}
-          priorityRoles={priorityRoles}
-          onOpenArtist={embedded ? setOpenArtistId : undefined}
-        />
-      )}
-
-      {/* My Artists stays a hard gate: favouriting and saved rosters are the
-          Premium line in the pricing doc, and there's nothing to preview until
-          someone has one. */}
-      {tab === "my" && (
-        <PremiumGate
-          title="Keep your own roster of artists"
-          blurb="The teachers who already work for you, in one place — who applied, who you hired, and the favourites you want back."
-          bullets={[
-            "Everyone who has applied to your jobs, in one list",
-            "Every artist you have hired, with their history",
-            "Favourite the ones you trust and rebook them fast",
-            "Message any of them directly from your roster",
-          ]}
-        >
-          <MyArtistsTab />
-        </PremiumGate>
+      {showingProfile && (
+        <ArtistProfile artistId={openArtistId} onBack={() => setOpenArtistId(null)} />
       )}
     </div>
   );
