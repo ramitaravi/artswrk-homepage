@@ -14,8 +14,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
-import { useUpgrade } from "@/lib/useUpgrade";
+import { useUpgrade, audienceForPlanTier, UPGRADE_MONTHLY_LIST_PRICE } from "@/lib/useUpgrade";
 import { formatLocation } from "@/lib/utils";
+import { useAuth } from "@/_core/hooks/useAuth";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -403,15 +404,38 @@ function HistoryTab({ artistId }: { artistId: number }) {
 
 type Tab = "about" | "reviews" | "history";
 
-export default function ArtistProfile() {
+/**
+ * Rendered two ways. At /app/artists/:artistId it reads the id from the route
+ * and its "Back to Artists" controls link there. Inside a host shell that owns
+ * its own chrome — the Enterprise dashboard — that route doesn't apply: it is
+ * wrapped in the client DashboardLayout, so navigating to it would drop an
+ * enterprise user out of their dashboard and into the client app. In that case
+ * the host passes the id and an onBack, and nothing here touches the URL.
+ */
+export default function ArtistProfile({
+  artistId: artistIdProp,
+  onBack,
+}: { artistId?: number; onBack?: () => void } = {}) {
   const params = useParams<{ artistId: string }>();
-  const artistId = parseInt(params.artistId ?? "0", 10);
+  const artistId = artistIdProp ?? parseInt(params.artistId ?? "0", 10);
   const search = useSearch();
   const queryTab = new URLSearchParams(search).get("tab") as Tab | null;
   const [activeTab, setActiveTab] = useState<Tab>(
     queryTab && ["about", "reviews"].includes(queryTab) ? queryTab : "about"
   );
   const [, navigate] = useLocation();
+
+  // Back goes wherever the host says. With no onBack this is the standalone
+  // route, so it returns to /app/artists the way it always did.
+  const backToArtists = () => (onBack ? onBack() : navigate("/app/artists"));
+
+  // The locked-profile CTA has to sell the viewer's own plan. An enterprise
+  // account has its own subscription ($500/mo per the pricing source of
+  // truth); offering it Client Premium at $65/mo names the wrong product at
+  // an eighth of the price.
+  const { user: viewer } = useAuth();
+  const upgradeAudience = audienceForPlanTier((viewer as any)?.planTier);
+  const isEnterpriseViewer = upgradeAudience === "enterprise";
 
   const { data: profile, isLoading, error } = trpc.artistProfile.getPublicProfile.useQuery(
     { userId: artistId },
@@ -459,7 +483,7 @@ export default function ArtistProfile() {
     <div className="flex flex-col items-center justify-center min-h-[400px] gap-3">
       <AlertCircle size={32} className="text-red-400" />
       <p className="text-sm text-gray-500">Artist not found.</p>
-      <Link href="/app/artists" className="text-sm text-[#F25722] font-semibold hover:underline">← Back to Artists</Link>
+      <button onClick={backToArtists} className="text-sm text-[#F25722] font-semibold hover:underline">← Back to Artists</button>
     </div>
   );
 
@@ -480,18 +504,20 @@ export default function ArtistProfile() {
         <div>
           <p className="text-lg font-black text-[#111]">{lockedName}'s full profile is locked</p>
           <p className="text-sm text-gray-500 mt-1 max-w-sm">
-            Subscribe to Artswrk Premium to view bios, social links, and contact info — and message artists directly.
+            {isEnterpriseViewer
+              ? "Subscribe to Artswrk Enterprise to view bios, social links, and contact info — and message artists directly."
+              : "Subscribe to Artswrk Premium to view bios, social links, and contact info — and message artists directly."}
           </p>
         </div>
         <button
-          onClick={() => startUpgrade({ audience: "client" })}
+          onClick={() => startUpgrade({ audience: upgradeAudience })}
           disabled={upgradePending}
           className="flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold text-white bg-[#111] hover:opacity-90 transition-opacity disabled:opacity-60"
         >
           {upgradePending ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-          Subscribe to connect — $65/mo
+          Subscribe to connect — {UPGRADE_MONTHLY_LIST_PRICE[upgradeAudience]}
         </button>
-        <Link href="/app/artists" className="text-sm text-gray-400 font-semibold hover:text-[#111]">← Back to Artists</Link>
+        <button onClick={backToArtists} className="text-sm text-gray-400 font-semibold hover:text-[#111]">← Back to Artists</button>
       </div>
     );
   }
@@ -623,7 +649,7 @@ export default function ArtistProfile() {
             </button>
 
             {/* Back link */}
-            <button onClick={() => navigate("/app/artists")}
+            <button onClick={backToArtists}
               className="w-full flex items-center justify-center gap-2 py-2 text-xs text-gray-400 hover:text-gray-600 transition-colors">
               <ArrowLeft size={12} /> Back to Artists
             </button>

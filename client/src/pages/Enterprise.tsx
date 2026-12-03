@@ -240,17 +240,26 @@ function Sidebar({
   const [, navigate] = useLocation();
   const { logout } = useAuth();
 
-  // Trimmed for launch. My Artists, Browse Artists, Bookings, Company Page, Sub
-  // Lists and Settings are hidden until they're wired up for enterprise — Browse
-  // Artists in particular navigated to /app/artists, dropping enterprise users
-  // into the client app shell. Restore entries here as each one is finished.
+  // Trimmed for launch. My Artists, Bookings, Company Page, Sub Lists and
+  // Settings are still hidden until they're wired up for enterprise. Restore
+  // entries here as each one is finished.
   // Messages is back: /app/messages renders the shared inbox inside this page.
+  // Browse Artists is back too, as a SECTION switch rather than a link. The
+  // reason it was pulled is that it navigated to /app/artists, which is
+  // wrapped in the client DashboardLayout and so dropped enterprise users out
+  // of this dashboard and into the client app. onNavigate keeps them here.
   const items: SidebarItem[] = [
     {
       icon: <LayoutDashboard size={18} />,
       label: "Dashboard",
       onClick: () => onNavigate("dashboard"),
       active: activeSection === "dashboard",
+    },
+    {
+      icon: <Users size={18} />,
+      label: "Browse Artists",
+      onClick: () => onNavigate("artists"),
+      active: activeSection === "artists",
     },
     {
       icon: <MessageSquare size={18} />,
@@ -2829,6 +2838,30 @@ function EnterpriseBillingSettings({ onBack }: { onBack: () => void }) {
 
 // ── Main Enterprise Page ──────────────────────────────────────────────────────
 
+/**
+ * Browse Artists opens on competition people, because that is what an
+ * enterprise account — a competition — is here to hire.
+ *
+ * These are matched by NAME against master_artist_types and
+ * master_service_types (getArtistsList resolves a filter term against both),
+ * so they must stay spelled exactly as the rows are. As of 2026-12-03:
+ * "Dance Competition Staff" is master artist type 3 and covers 1,705 artists;
+ * "Judge" is one of its service types and covers 1,710 — in practice the same
+ * people, since the other ten competition service types (Tabulator, Emcee,
+ * Stage Manager, Awards, Backstage Staff, Crew, Event Director, General Staff,
+ * Merch, Registration) have no artists against them at all.
+ *
+ * Type 3's SLUG is "dance-adjudicator" — the row began life as the
+ * adjudicator type and the name drifted. Nothing reads that slug. Renaming
+ * the row to match it was considered and declined on 2026-12-03: the name is
+ * what resolves a filter, and an unresolved term is coded to match nothing
+ * (`1 = 0`) rather than fall through, so a rename in the database without the
+ * matching change here empties this page silently. If that rename ever
+ * happens, it and this constant have to ship together.
+ */
+const ENTERPRISE_DEFAULT_ROLE = "Dance Competition Staff";
+const ENTERPRISE_PRIORITY_ROLES = ["Dance Competition Staff", "Judge"];
+
 export default function Enterprise({ initialJobId, initialSection = "dashboard" }: { initialJobId?: number; initialSection?: string } = {}) {
   const { user, loading } = useAuth();
   const [, navigate] = useLocation();
@@ -2921,7 +2954,11 @@ export default function Enterprise({ initialJobId, initialSection = "dashboard" 
         ) : activeSection === "settings" ? (
           <EnterpriseBillingSettings onBack={() => setActiveSection("dashboard")} />
         ) : activeSection === "artists" ? (
-          <Artists />
+          <Artists
+            embedded
+            defaultRole={ENTERPRISE_DEFAULT_ROLE}
+            priorityRoles={ENTERPRISE_PRIORITY_ROLES}
+          />
         ) : activeSection === "bookings" ? (
           <Bookings />
         ) : activeSection === "company" ? (
