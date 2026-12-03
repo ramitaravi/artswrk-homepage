@@ -151,7 +151,6 @@ function formatRate(job: any): string {
 }
 
 function DashboardTab({ user }: { user: any }) {
-  const { start: startUpgrade, pending: upgradePending } = useUpgrade();
   const [, navigate] = useLocation();
   const firstName = user?.firstName || user?.name?.split(" ")[0] || "there";
   const isPro = !!(user?.artswrkPro);
@@ -306,13 +305,26 @@ function DashboardTab({ user }: { user: any }) {
                 <p className="text-xs text-gray-400 py-1">No pending tasks — you're all caught up!</p>
               )}
               {!isPro && (
+                /* Goes to the plan picker in Settings rather than straight into
+                   Stripe. Checkout is a commitment, and this button sits in a
+                   "Your Tasks" list next to things like unread messages — it
+                   should not be the one row that opens a payment page. The
+                   picker is also the only place the annual/monthly choice is
+                   made with the right trial attached to each. */
                 <button
                   type="button"
-                  onClick={() => startUpgrade({ audience: "artist" })}
-                  className="flex w-full items-center justify-between gap-2 mt-2 p-3 rounded-xl bg-gradient-to-r from-pink-50 to-orange-50 border border-pink-100 hover:border-pink-200 transition-colors group"
+                  onClick={() => navigate("/app/settings?section=subscription")}
+                  className="flex w-full items-center justify-between gap-3 mt-2 p-3 rounded-xl bg-gradient-to-r from-pink-50 to-orange-50 border border-pink-100 hover:border-pink-200 transition-colors group text-left"
                 >
-                  <span className="text-xs font-semibold text-[#111]">
-                    {user?.artswrkBasic ? "Upgrade to Artswrk PRO" : "Upgrade"}
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-[#111]">
+                      {user?.artswrkBasic ? "Upgrade to Artswrk PRO" : "See membership options"}
+                    </span>
+                    <span className="block text-xs text-gray-500 mt-0.5">
+                      {user?.artswrkBasic
+                        ? "PRO jobs average $500+ a booking — $110/year or $10.99/month"
+                        : "Basic $30/year, or PRO $110/year with a 7-day free trial"}
+                    </span>
                   </span>
                   <ArrowRight size={13} className="text-[#ec008c] group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
                 </button>
