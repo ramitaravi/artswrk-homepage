@@ -13,11 +13,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { PremiumGate } from "@/components/PremiumGate";
-import { useUpgrade } from "@/lib/useUpgrade";
+import { useUpgrade, audienceForPlanTier, UPGRADE_MONTHLY_LIST_PRICE } from "@/lib/useUpgrade";
 import { trpc } from "@/lib/trpc";
 import { formatLocation } from "@/lib/utils";
 import { useAuth } from "@/_core/hooks/useAuth";
 import LocationAutocompleteInput from "@/components/LocationAutocompleteInput";
+import ArtistProfile from "@/pages/dashboard/ArtistProfile";
 import { DEFAULT_RADIUS_MILES, RADIUS_OPTIONS } from "@shared/location";
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
@@ -372,7 +373,21 @@ function FeaturedStrip() {
   );
 }
 
-function BrowseArtistsTab({ initialRole }: { initialRole?: string }) {
+function BrowseArtistsTab({
+  initialRole,
+  priorityRoles,
+  onOpenArtist,
+}: {
+  initialRole?: string;
+  /** Rendered as the first filter pills, ahead of the service-type list, so a
+   *  host that cares about particular roles leads with them. These may be
+   *  master ARTIST type names ("Dance Competition Staff") as well as service
+   *  type names — getArtistsList resolves the term against both tables. */
+  priorityRoles?: string[];
+  /** Supplied by a host that shows the profile in its own shell instead of
+   *  letting this page navigate to /app/artists/:id. */
+  onOpenArtist?: (artistId: number) => void;
+}) {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>(initialRole ?? "");
   const [affiliationFilter, setAffiliationFilter] = useState<number | undefined>();
@@ -385,17 +400,26 @@ function BrowseArtistsTab({ initialRole }: { initialRole?: string }) {
   const [, navigate] = useLocation();
 
   const { user } = useAuth();
-  const planTier = (user as any)?.planTier;
+  const planTier = (user as any)?.planTier as string | undefined;
   const canConnect = planTier === "client_premium" || planTier === "enterprise_subscription";
+  // An enterprise account on enterprise_on_demand or enterprise_job_unlock can
+  // browse but not open a profile. Selling them Client Premium would be the
+  // wrong product, so the gate offers the enterprise subscription instead.
+  const upgradeAudience = audienceForPlanTier(planTier);
+  const isEnterpriseViewer = upgradeAudience === "enterprise";
 
   const { start: startUpgrade, pending: upgradePending } = useUpgrade();
 
   function handleArtistClick(artistId: number) {
-    if (canConnect) {
-      navigate(`/app/artists/${artistId}`);
-    } else {
-      startUpgrade({ audience: "client" });
+    if (!canConnect) {
+      startUpgrade({ audience: upgradeAudience });
+      return;
     }
+    // /app/artists/:id renders inside the client DashboardLayout, so a host
+    // with its own shell hands us onOpenArtist rather than have us navigate
+    // the enterprise user out of their dashboard.
+    if (onOpenArtist) onOpenArtist(artistId);
+    else navigate(`/app/artists/${artistId}`);
   }
 
   const PAGE_SIZE = 48;
@@ -444,16 +468,27 @@ function BrowseArtistsTab({ initialRole }: { initialRole?: string }) {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-bold text-white">Subscribe to connect with these artists</p>
-                <p className="text-xs text-white/60">Premium unlocks full profiles, contact info, and direct messaging.</p>
+                <p className="text-xs text-white/60">
+                  {isEnterpriseViewer
+                    ? "An Enterprise subscription unlocks full profiles, contact info, and direct messaging."
+                    : "Premium unlocks full profiles, contact info, and direct messaging."}
+                </p>
               </div>
             </div>
+            {/* Prices per docs/pricing-copy-source-of-truth.html: Premium
+                $65/mo or $650/yr, Enterprise Subscription $500/mo or
+                $5,000/yr. The button must name the plan the click actually
+                starts — this said "$65/mo" to everyone, which for an
+                enterprise account was both the wrong product and an eighth of
+                the real price. OG clients' 50% code still applies at
+                checkout, so this is the list price, same as everywhere else. */}
             <button
-              onClick={() => startUpgrade({ audience: "client" })}
+              onClick={() => startUpgrade({ audience: upgradeAudience })}
               disabled={upgradePending}
               className="flex-shrink-0 px-4 py-2 rounded-xl text-sm font-bold text-[#111] bg-white hover:bg-gray-100 transition-colors disabled:opacity-60 flex items-center gap-1.5"
             >
               {upgradePending && <Loader2 size={13} className="animate-spin" />}
-              Subscribe — $65/mo
+              Subscribe — {UPGRADE_MONTHLY_LIST_PRICE[upgradeAudience]}
             </button>
           </div>
         )}
@@ -567,8 +602,10 @@ function BrowseArtistsTab({ initialRole }: { initialRole?: string }) {
           </div>
         )}
 
-        {/* Service type filter pills (from master_service_types) */}
-        {serviceTypes && serviceTypes.length > 0 && (
+        {/* Filter pills. Any priorityRoles the host passed lead the row, then
+            the master_service_types list. A priority role that is also a
+            service type is only drawn once, as the leading pill. */}
+        {((priorityRoles?.length ?? 0) > 0 || (serviceTypes && serviceTypes.length > 0)) && (
           <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-1 scrollbar-hide">
             <button
               onClick={() => handleRole("")}
@@ -578,7 +615,20 @@ function BrowseArtistsTab({ initialRole }: { initialRole?: string }) {
             >
               All
             </button>
-            {serviceTypes.map((st: any) => (
+            {priorityRoles?.map((role) => (
+              <button
+                key={`priority-${role}`}
+                onClick={() => handleRole(roleFilter === role ? "" : role)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex-shrink-0 ${
+                  roleFilter === role
+                    ? "bg-[#F25722] text-white border-[#F25722]"
+                    : "bg-white text-gray-600 border-gray-200 hover:border-[#F25722] hover:text-[#F25722]"
+                }`}
+              >
+                {role}
+              </button>
+            ))}
+            {serviceTypes?.filter((st: any) => !priorityRoles?.includes(st.name)).map((st: any) => (
               <button
                 key={st.id}
                 onClick={() => handleRole(roleFilter === st.name ? "" : st.name)}
@@ -767,15 +817,44 @@ function BrowseArtistsTab({ initialRole }: { initialRole?: string }) {
 
 type Tab = "browse" | "my";
 
-export default function Artists() {
+export default function Artists({
+  defaultRole,
+  priorityRoles,
+  embedded = false,
+}: {
+  /** Pre-selects a role filter on the Browse tab. */
+  defaultRole?: string;
+  /** Role pills to show first — see BrowseArtistsTab. */
+  priorityRoles?: string[];
+  /** True when a host shell renders this page itself rather than at
+   *  /app/artists. That route is wrapped in the client DashboardLayout, so an
+   *  enterprise user sent there lands in the client app — the reason this page
+   *  was pulled from their sidebar. Embedded, nothing here touches the URL. */
+  embedded?: boolean;
+} = {}) {
   // The tab lives in the URL, not just in state. The sidebar links straight to
   // ?tab=my, and it highlights the row that matches the query — so if an
   // in-page tab click didn't update the URL, the sidebar would keep pointing at
-  // the tab you just left.
+  // the tab you just left. Embedded there is no such sidebar row and no route
+  // to own, so the tab is local state instead.
   const search = useSearch();
   const [, navigate] = useLocation();
-  const tab: Tab = new URLSearchParams(search).get("tab") === "my" ? "my" : "browse";
-  const setTab = (t: Tab) => navigate(t === "my" ? "/app/artists?tab=my" : "/app/artists");
+  const [embeddedTab, setEmbeddedTab] = useState<Tab>("browse");
+  const [openArtistId, setOpenArtistId] = useState<number | null>(null);
+  const urlTab: Tab = new URLSearchParams(search).get("tab") === "my" ? "my" : "browse";
+  const tab: Tab = embedded ? embeddedTab : urlTab;
+  const setTab = (t: Tab) =>
+    embedded ? setEmbeddedTab(t) : navigate(t === "my" ? "/app/artists?tab=my" : "/app/artists");
+
+  // Embedded, an artist profile opens in place of the list, inside whatever
+  // shell is hosting us.
+  if (embedded && openArtistId !== null) {
+    return (
+      <div className="p-4 md:p-6 max-w-7xl mx-auto">
+        <ArtistProfile artistId={openArtistId} onBack={() => setOpenArtistId(null)} />
+      </div>
+    );
+  }
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "browse", label: "Browse Artists" },
@@ -806,7 +885,13 @@ export default function Artists() {
           pricing source of truth puts "browse artists sitewide" on every client
           tier, with favourites as the Premium line. So: show the grid, sell on
           top of it. */}
-      {tab === "browse" && <BrowseArtistsTab />}
+      {tab === "browse" && (
+        <BrowseArtistsTab
+          initialRole={defaultRole}
+          priorityRoles={priorityRoles}
+          onOpenArtist={embedded ? setOpenArtistId : undefined}
+        />
+      )}
 
       {/* My Artists stays a hard gate: favouriting and saved rosters are the
           Premium line in the pricing doc, and there's nothing to preview until

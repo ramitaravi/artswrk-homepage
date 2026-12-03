@@ -30,7 +30,39 @@ import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { openPendingTab, type PendingTab } from "@/lib/openCheckoutTab";
 
-export type UpgradeAudience = "artist" | "client";
+/**
+ * "enterprise" is its own audience because an enterprise account that isn't
+ * subscribed must not be sold Client Premium. Before 2026-12-03 every gate in
+ * the client dashboard passed "client", and the enterprise Browse Artists view
+ * reuses those gates — which would have charged a competition $65/mo for the
+ * wrong product. Enterprise has its own subscription checkout; use it.
+ */
+export type UpgradeAudience = "artist" | "client" | "enterprise";
+
+/**
+ * Which subscription a non-subscribing viewer should be offered, from their
+ * planTier. Every enterprise tier — enterprise_on_demand and
+ * enterprise_job_unlock, the two that can still hit a gate — belongs to
+ * Enterprise, not Client Premium.
+ *
+ * One function rather than a startsWith() at each gate: the two call sites
+ * that need this also print a price next to the button, and a gate that sells
+ * the wrong plan is a charge for the wrong product.
+ */
+export function audienceForPlanTier(planTier: string | null | undefined): HiringAudience {
+  return planTier?.startsWith("enterprise_") ? "enterprise" : "client";
+}
+
+/** The hiring side of the marketplace. A planTier never resolves to "artist",
+ *  so narrowing here lets the price lookup below be exhaustive. */
+export type HiringAudience = Exclude<UpgradeAudience, "artist">;
+
+/** List price shown beside a gate, per docs/pricing-copy-source-of-truth.html.
+ *  OG clients' 50% code is applied at checkout, so these stay list prices. */
+export const UPGRADE_MONTHLY_LIST_PRICE: Record<HiringAudience, string> = {
+  client: "$65/mo",
+  enterprise: "$500/mo",
+};
 
 export interface UpgradeRequest {
   audience: UpgradeAudience;
@@ -81,9 +113,19 @@ export function useUpgrade() {
     onError,
   });
 
+  // Enterprise subscription. Defaults to monthly like the client plan; the
+  // procedure refuses anyone who isn't an enterprise account or is already
+  // actively subscribed, so a mis-aimed caller fails loudly rather than
+  // starting the wrong checkout.
+  const enterpriseCheckout = trpc.enterprise.checkoutSubscription.useMutation({
+    onSuccess: (d) => goTo(d.url),
+    onError,
+  });
+
   const busy = clientCheckout.isPending
     || artistProCheckout.isPending
-    || artistBasicCheckout.isPending;
+    || artistBasicCheckout.isPending
+    || enterpriseCheckout.isPending;
 
   const start = (req: UpgradeRequest) => {
     if (busy) return;
@@ -95,6 +137,8 @@ export function useUpgrade() {
       const returnPath = req.returnPath ?? window.location.pathname + window.location.search;
       if (req.tier === "basic") artistBasicCheckout.mutate({ origin, returnPath });
       else artistProCheckout.mutate({ origin, returnPath, interval: req.interval ?? "year" });
+    } else if (req.audience === "enterprise") {
+      enterpriseCheckout.mutate({ origin, interval: req.interval ?? "month" });
     } else {
       clientCheckout.mutate({
         origin,
