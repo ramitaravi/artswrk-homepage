@@ -22,6 +22,16 @@ export async function handleScheduledBubbleSync(req: Request, res: Response): Pr
     return;
   }
 
+  // KILL SWITCH (Dec 2026): the Bubble sync is OFF by default. Bubble is being
+  // retired, and this sync was overwriting artswrkPro from Bubble, which
+  // downgraded artists who subscribed in the new app. Stripe is now the source
+  // of truth for paid plans. Set BUBBLE_SYNC_ENABLED=true to run it again.
+  if (process.env.BUBBLE_SYNC_ENABLED !== "true") {
+    console.log(`[ScheduledSync] Skipped: Bubble sync disabled (cron task ${taskUid})`);
+    res.json({ accepted: false, skipped: true, reason: "bubble sync disabled" });
+    return;
+  }
+
   const mode = (req.body?.mode as string) || "daily";
   if (!["frequent", "daily"].includes(mode)) {
     res.status(400).json({ error: "Invalid mode. Use 'frequent' or 'daily'." });
