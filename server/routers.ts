@@ -1210,46 +1210,9 @@ export const appRouter = router({
         return { queued: withEmail, skipped: targets.length - withEmail, total: targets.length };
       }),
 
-    /** Bulk-set plan flags (Basic/PRO) across a set of artists. */
-    bulkSetArtistPlan: protectedProcedure
-      .input(z.object({
-        artistIds: z.array(z.number()).min(1).max(5000),
-        plan: z.enum(["free", "basic", "pro"]),
-      }))
-      .mutation(async ({ input, ctx }) => {
-        if (ctx.user.openId !== ENV.ownerOpenId && ctx.user.role !== "admin") throw new Error("Forbidden: admin only");
-        const { setUserPlanFlags } = await import("./db");
-        // planTier is what real access checks gate on — the booleans alone
-        // used to leave real access unchanged while the admin UI showed the
-        // plan as "updated."
-        const flags = input.plan === "pro"
-          ? { artswrkPro: true, artswrkBasic: false, planTier: "artist_pro" as const }
-          : input.plan === "basic"
-          ? { artswrkPro: false, artswrkBasic: true, planTier: "artist_basic" as const }
-          : { artswrkPro: false, artswrkBasic: false, planTier: "artist_free" as const };
-        // Never downgrade an artist who carries a Stripe subscription through
-        // this override: paid access comes from Stripe (3 Dec 2026 incident).
-        const { getDb } = await import("./db");
-        const { users } = await import("../drizzle/schema");
-        const { inArray } = await import("drizzle-orm");
-        const db = await getDb();
-        if (!db) throw new Error("Database not available");
-        const rows = await db.select({ id: users.id, stripeSubscriptionId: users.stripeSubscriptionId, planTier: users.planTier })
-          .from(users).where(inArray(users.id, input.artistIds));
-        const rank: Record<string, number> = { artist_free: 0, artist_basic: 1, artist_pro: 2 };
-        const target = rank[flags.planTier];
-        const protectedIds = new Set(rows
-          .filter(r => r.stripeSubscriptionId && (rank[r.planTier ?? "artist_free"] ?? 0) > target)
-          .map(r => r.id));
-        let updated = 0;
-        for (const id of input.artistIds) {
-          if (protectedIds.has(id)) continue;
-          await setUserPlanFlags(id, flags);
-          updated++;
-        }
-        console.log(`[Admin] bulkSetArtistPlan by user ${ctx.user.id}: plan=${input.plan} requested=${input.artistIds.length} updated=${updated} skippedSubscribers=${protectedIds.size}`);
-        return { updated, skippedSubscribers: protectedIds.size };
-      }),
+    // bulkSetArtistPlan was removed (Dec 2026): a one-click bulk plan change
+    // next to "Email Selected" downgraded ~5,000 artists on 3 Dec 2026. Paid
+    // plans come from Stripe; single-user test overrides use setUserPlan.
 
     /** Bulk-add an affiliation tag to a set of artists. */
     bulkAddAffiliation: protectedProcedure
