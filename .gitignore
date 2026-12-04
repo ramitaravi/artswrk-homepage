@@ -128,3 +128,6 @@ scripts/_geocode_backfill_failed.json
 /pro-jobs-to-classify.csv
 /valid-service-types.csv
 /scripts/_geocode_backfill_failed.json
+
+# Output of scripts/restore-paid-plans-from-stripe.mjs (contains customer emails)
+restore-paid-plans-*.csv
