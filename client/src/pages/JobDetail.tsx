@@ -6,6 +6,7 @@
  *   logged in, free   → job shown fully, upgrade to basic CTA
  *   logged in, basic+ → full access, apply button
  */
+import Footer from "@/components/Footer";
 import { formatJobDateLong, formatWeeklySchedule } from "@/lib/jobDates";
 import { useEffect, useMemo, useRef } from "react";
 import { openPendingTab, type PendingTab } from "@/lib/openCheckoutTab";
@@ -498,6 +499,7 @@ export default function JobDetail() {
           </Link>
         )}
       </div>
+      {!isAuthenticated && <Footer />}
     </div>
   );
 }
