@@ -10,7 +10,9 @@
  *   - DRY RUN by default. Prints what it would change and writes a CSV.
  *     Nothing is written unless you pass --apply.
  *   - Only UPGRADES. It never removes PRO/Basic from anyone.
- *   - Matches users by stripeCustomerId on Artist accounts only.
+ *   - Matches Artist accounts by Stripe customer email (case-insensitive),
+ *     falling back to stripeCustomerId. A customer-ID-only join wrongly
+ *     downgraded paying accounts on 12 Nov 2026, so email comes first.
  *
  * Usage (needs the production env vars DATABASE_URL and STRIPE_SECRET_KEY):
  *   node scripts/restore-paid-plans-from-stripe.mjs            # dry run
@@ -39,7 +41,7 @@ const conn = await mysql.createConnection({ uri: process.env.DATABASE_URL, timez
 
 // 1. Collect entitled subscriptions per Stripe customer (PRO beats Basic).
 const byCustomer = new Map();
-for await (const sub of stripe.subscriptions.list({ status: "all", limit: 100 })) {
+for await (const sub of stripe.subscriptions.list({ status: "all", limit: 100, expand: ["data.customer"] })) {
   if (!ENTITLED.has(sub.status)) continue;
   const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   for (const item of sub.items.data) {
@@ -48,7 +50,8 @@ for await (const sub of stripe.subscriptions.list({ status: "all", limit: 100 })
     if (!plan) continue;
     const prev = byCustomer.get(customerId);
     if (!prev || (prev.plan === "basic" && plan === "pro")) {
-      byCustomer.set(customerId, { plan, subscriptionId: sub.id, priceId: item.price.id, status: sub.status });
+      const email = typeof sub.customer === "object" && !sub.customer.deleted ? sub.customer.email : null;
+      byCustomer.set(customerId, { plan, subscriptionId: sub.id, priceId: item.price.id, status: sub.status, email });
     }
   }
 }
@@ -58,10 +61,14 @@ console.log(`Stripe: ${byCustomer.size} customers with a live Artist PRO/Basic s
 const changes = [];
 const unmatched = [];
 for (const [customerId, s] of byCustomer) {
-  const [rows] = await conn.execute(
-    "SELECT id, email, artswrkPro, artswrkBasic, planTier FROM users WHERE stripeCustomerId = ? AND userRole = 'Artist'",
-    [customerId],
-  );
+  const cols = "SELECT id, email, artswrkPro, artswrkBasic, planTier FROM users";
+  let rows = [];
+  if (s.email) {
+    [rows] = await conn.execute(`${cols} WHERE LOWER(email) = LOWER(?) AND userRole = 'Artist' AND deactivatedAt IS NULL`, [s.email]);
+  }
+  if (rows.length === 0) {
+    [rows] = await conn.execute(`${cols} WHERE stripeCustomerId = ? AND userRole = 'Artist' AND deactivatedAt IS NULL`, [customerId]);
+  }
   if (rows.length === 0) { unmatched.push({ customerId, ...s }); continue; }
   for (const u of rows) {
     const wantTier = s.plan === "pro" ? "artist_pro" : "artist_basic";
@@ -81,7 +88,7 @@ console.log(`\n${changes.length} artist accounts need their plan restored:`);
 for (const c of changes) console.log(`  #${c.userId} ${c.email}  ${c.before}  ->  ${c.wantTier} (${c.status})`);
 if (unmatched.length) {
   console.log(`\n${unmatched.length} live Stripe subscribers have no matching Artist account (check by hand):`);
-  for (const u of unmatched) console.log(`  ${u.customerId}  ${u.plan}  ${u.subscriptionId}`);
+  for (const u of unmatched) console.log(`  ${u.customerId}  ${u.email ?? "(no email)"}  ${u.plan}  ${u.subscriptionId}`);
 }
 
 const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
