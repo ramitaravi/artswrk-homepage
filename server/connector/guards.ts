@@ -33,6 +33,8 @@ export function checkReadOnlySql(input: string): ReadCheck {
   if (FORBIDDEN_PHRASES.test(bare)) return { ok: false, reason: "That clause is not allowed in a read-only query." };
   const m = bare.match(WRITE_WORDS);
   if (m) return { ok: false, reason: `"${m[1]}" is not allowed in a read-only query. Use the preview tools to change data.` };
+  const secret = secretReference(sql);
+  if (secret) return { ok: false, reason: secret };
   return { ok: true, sql };
 }
 
@@ -44,9 +46,32 @@ export function withRowLimit(sql: string, limit: number): string {
   return `${sql}\nLIMIT ${limit + 1}`;
 }
 
-const SECRET_COLUMN = /(password|passwd|secret|token|hash|apikey|api_key|returncode|cardid)/i;
+/** Credential-like column names (passwordHash, magicLinkToken, invoicePaymentToken, ...). */
+const SECRET_COLUMN = /(password(?!istemporary)|passwd|secret|token|hash|apikey|api_key|returncode|cardid|sessionid|magiclink)/i;
+/** Tables that are never readable through the connector. */
+const SECRET_TABLE = /^connector_oauth_/i;
 
-/** Hide credential-like columns in query results. */
+/**
+ * Refuse queries that mention a credential column or table at all. Masking by
+ * result column name alone is not enough: `SELECT passwordHash AS x` renames it.
+ * Identifiers are checked with string literals removed but backtick-quoted
+ * names kept, so `\`passwordHash\`` is caught too. SELECT * stays allowed:
+ * its columns keep their real names and are masked in the results.
+ */
+export function secretReference(sql: string): string | null {
+  const noLiterals = sql
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(--|#)[^\n]*/g, " ")
+    .replace(/'(?:[^'\\]|\\.|'')*'/g, "''")
+    .replace(/"(?:[^"\\]|\\.|"")*"/g, '""');
+  for (const word of noLiterals.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []) {
+    if (SECRET_COLUMN.test(word)) return `${word} is a credential column and can't be queried through the connector.`;
+    if (SECRET_TABLE.test(word)) return `${word} can't be queried through the connector.`;
+  }
+  return null;
+}
+
+/** Hide credential-like columns in query results (e.g. from SELECT *). */
 export function maskRow(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(row)) out[k] = SECRET_COLUMN.test(k) && v != null ? "[hidden]" : v;
@@ -59,12 +84,15 @@ export function maskRow(row: Record<string, unknown>): Record<string, unknown> {
 export const WRITABLE_TABLES = ["users", "jobs", "bookings", "premium_jobs", "interested_artists"] as const;
 export type WritableTable = (typeof WRITABLE_TABLES)[number];
 
-const ALWAYS_LOCKED = /^(id|createdAt|updatedAt|bubble.*|.*(password|secret|token|hash).*)$/i;
+const ALWAYS_LOCKED = /^(id|createdAt|updatedAt|bubble.*|.*(password|secret|token|hash|sessionid|magiclink|returncode|cardid).*)$/i;
+/** Money and paid-feature state on jobs, bookings, etc.: Stripe and checkout own these. */
+const PAYMENT_LOCKED = /^(.*stripe.*|payment.*|invoice.*|paid.*|.*PaidAt|directPayConfirmedAt|unlocked|isBoosted|boost.*|isPremium)$/i;
 /** Paid-plan and identity columns on users: change plans with preview_plan_change only. */
 const USER_LOCKED = /^(openId|role|email|loginMethod|lastSignedIn|deactivatedAt|userRole|artswrkPro|artswrkBasic|planTier|clientPremium|enterprise.*|stripe.*|artistStripe.*|clientStripe.*|clientSubscriptionId)$/;
 
 export function columnLockReason(table: string, column: string): string | null {
   if (ALWAYS_LOCKED.test(column)) return `${column} can't be changed through the connector.`;
+  if (table !== "users" && PAYMENT_LOCKED.test(column)) return `${column} is payment or paid-feature state and can't be changed through the connector.`;
   if (table === "users" && USER_LOCKED.test(column)) {
     return /plan|pro|basic|premium|enterprise|stripe|subscription/i.test(column)
       ? `${column} is a paid-plan field: use preview_plan_change, which checks Stripe.`

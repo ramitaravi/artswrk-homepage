@@ -11,6 +11,8 @@ describe("checkReadOnlySql", () => {
     "EXPLAIN SELECT * FROM jobs",
     "SELECT updatedAt, deleted FROM bookings",
     "SELECT * FROM users WHERE bio = 'I update; delete; drop table'",
+    "SELECT passwordIsTemporary FROM users",
+    "SELECT * FROM users WHERE bio = 'passwordHash'",
   ])("allows %s", (sql) => {
     expect(checkReadOnlySql(sql).ok).toBe(true);
   });
@@ -27,6 +29,12 @@ describe("checkReadOnlySql", () => {
     "CREATE TABLE x (id int)",
     "select 1 /* hi */ ; update users set role='admin'",
     "",
+    // Finding 1: renaming a credential column must not get past masking.
+    "SELECT passwordHash AS x FROM users",
+    "SELECT `passwordHash` x FROM users",
+    "SELECT CONCAT(email, magicLinkToken) FROM users",
+    "SELECT invoicePaymentToken FROM bookings",
+    "SELECT * FROM connector_oauth_tokens",
   ])("blocks %s", (sql) => {
     expect(checkReadOnlySql(sql).ok).toBe(false);
   });
@@ -56,6 +64,11 @@ describe("columnLockReason", () => {
     expect(columnLockReason("bookings", "id")).not.toBeNull();
     expect(columnLockReason("bookings", "invoicePaymentToken")).not.toBeNull();
     expect(columnLockReason("jobs", "bubbleId")).not.toBeNull();
+  });
+  it("locks payment and paid-feature state outside users", () => {
+    for (const [t, c] of [["bookings", "paymentStatus"], ["bookings", "invoicePaidAt"], ["bookings", "directPayConfirmedAt"], ["jobs", "unlocked"], ["jobs", "isBoosted"], ["jobs", "boostEndDate"], ["bookings", "stripeFee"]]) {
+      expect(columnLockReason(t, c)).not.toBeNull();
+    }
   });
   it("allows ordinary fields", () => {
     expect(columnLockReason("bookings", "startDate")).toBeNull();
