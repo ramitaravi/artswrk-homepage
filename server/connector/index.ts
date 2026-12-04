@@ -12,6 +12,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { baseUrl, registerConnectorOAuth, userForAccessToken } from "./oauth";
 import { buildConnectorServer } from "./tools";
+import { registerApprovalPage } from "./approve";
 
 async function requireBearer(req: Request, res: Response, next: NextFunction) {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "");
@@ -27,11 +28,12 @@ async function requireBearer(req: Request, res: Response, next: NextFunction) {
 export function registerArtswrkConnector(app: Express) {
   if (process.env.CONNECTOR_ENABLED !== "true") return;
   registerConnectorOAuth(app);
+  registerApprovalPage(app);
 
   app.post("/mcp", express.json({ limit: "1mb" }), requireBearer, async (req, res) => {
     const user = (req as any).connectorUser as { id: number; email: string };
     // Stateless: a fresh server and transport per request.
-    const server = buildConnectorServer({ userId: user.id, email: user.email });
+    const server = buildConnectorServer({ userId: user.id, email: user.email, baseUrl: baseUrl(req) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { transport.close(); server.close(); });
     try {

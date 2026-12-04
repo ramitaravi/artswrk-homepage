@@ -23,6 +23,12 @@ vi.mock("../stripe", () => ({
       list: async ({ customer }: { customer: string }) => ({
         data: customer === "cus_payer" ? [{ id: "sub_1", status: "active", items: { data: [{ price: { id: "price_1", product: "prod_PRO" } }] } }] : [],
       }),
+      // sub_hidden belongs to a Stripe customer under a different email: only the stored ID finds it.
+      retrieve: async (id: string) => {
+        if (id === "sub_hidden") return { id, status: "active", items: { data: [{ price: { id: "price_2", product: "prod_PRO" } }] } };
+        if (id === "sub_1") return { id, status: "active", items: { data: [{ price: { id: "price_1", product: "prod_PRO" } }] } };
+        throw Object.assign(new Error("No such subscription"), { code: "resource_missing", statusCode: 404 });
+      },
     },
   }),
 }));
@@ -41,13 +47,14 @@ describe.skipIf(!DB_URL)("Artswrk Data connector (integration)", () => {
     for (const t of ["users", "bookings", "connector_oauth_clients", "connector_oauth_codes", "connector_oauth_tokens", "connector_changes"]) await db.query(`DROP TABLE IF EXISTS ${t}`);
     await db.query(`CREATE TABLE users (id INT PRIMARY KEY, openId VARCHAR(64), role VARCHAR(16), email VARCHAR(320), deactivatedAt DATETIME NULL,
       userRole VARCHAR(16), firstName VARCHAR(64), lastName VARCHAR(64), artswrkPro TINYINT DEFAULT 0, artswrkBasic TINYINT DEFAULT 0,
-      planTier VARCHAR(32), stripeCustomerId VARCHAR(64), stripeSubscriptionId VARCHAR(64), bio TEXT, passwordHash VARCHAR(255))`);
+      planTier VARCHAR(32), stripeCustomerId VARCHAR(64), stripeSubscriptionId VARCHAR(64), artistStripeProductId VARCHAR(64), bio TEXT, passwordHash VARCHAR(255))`);
     await db.query(`INSERT INTO users VALUES
-      (1,'owner-1','admin','rami@example.com',NULL,'Client','Rami','R',0,0,'client_on_demand',NULL,NULL,NULL,'secret-hash'),
-      (2,'a2','user','payer@example.com',NULL,'Artist','Pat','P',1,0,'artist_pro','cus_payer','sub_1',NULL,'h'),
-      (3,'a3','user','free@example.com',NULL,'Artist','Fay','F',0,0,'artist_free',NULL,NULL,'hi','h')`);
-    await db.query(`CREATE TABLE bookings (id INT PRIMARY KEY, startDate DATETIME, hourlyRate DECIMAL(10,2), invoicePaymentToken VARCHAR(64))`);
-    await db.query(`INSERT INTO bookings VALUES (10,'2026-12-10 15:00:00',50.00,'tok'),(11,'2026-12-11 15:00:00',60.00,'tok2')`);
+      (1,'owner-1','admin','rami@example.com',NULL,'Client','Rami','R',0,0,'client_on_demand',NULL,NULL,NULL,NULL,'secret-hash'),
+      (2,'a2','user','payer@example.com',NULL,'Artist','Pat','P',1,0,'artist_pro','cus_payer','sub_1',NULL,NULL,'h'),
+      (3,'a3','user','free@example.com',NULL,'Artist','Fay','F',0,0,'artist_free',NULL,NULL,NULL,'hi','h'),
+      (4,'a4','user','other-email@example.com',NULL,'Artist','Hal','H',1,0,'artist_pro',NULL,NULL,'sub_hidden',NULL,'h')`);
+    await db.query(`CREATE TABLE bookings (id INT PRIMARY KEY, startDate DATETIME, hourlyRate DECIMAL(10,2), paymentStatus VARCHAR(32), invoicePaymentToken VARCHAR(64))`);
+    await db.query(`INSERT INTO bookings VALUES (10,'2026-12-10 15:00:00',50.00,'unpaid','tok'),(11,'2026-12-11 15:00:00',60.00,'unpaid','tok2')`);
 
     const { registerArtswrkConnector } = await import("./index");
     const app = express();
@@ -77,6 +84,14 @@ describe.skipIf(!DB_URL)("Artswrk Data connector (integration)", () => {
     const r = await rpc("tools/call", { name, arguments: args });
     const result = r.body.result;
     return { isError: !!result.isError, text: result.content[0].text as string, json: (() => { try { return JSON.parse(result.content[0].text); } catch { return null; } })() };
+  };
+
+  /** What the person does: open the approval link and click Apply (or Cancel). */
+  const approve = async (url: string, decision = "apply") => {
+    const html = await (await fetch(url)).text();
+    const field = (n: string) => new RegExp(`name="${n}" value="([^"]*)"`).exec(html)?.[1] ?? "";
+    const res = await fetch(url, { method: "POST", body: new URLSearchParams({ ts: field("ts"), token: field("token"), decision }) });
+    return { status: res.status, html: await res.text(), page: html };
   };
 
   it("publishes OAuth metadata", async () => {
@@ -128,12 +143,17 @@ describe.skipIf(!DB_URL)("Artswrk Data connector (integration)", () => {
     const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
     expect(init.body.result.serverInfo.name).toBe("artswrk-data");
     const r = await rpc("tools/list", {});
-    expect(r.body.result.tools.map((t: any) => t.name)).toEqual(expect.arrayContaining(["run_query", "preview_plan_change", "preview_update", "apply_change", "undo_change", "list_changes", "describe_tables", "lookup_artist_plan"]));
+    const names = r.body.result.tools.map((t: any) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["run_query", "preview_plan_change", "preview_update", "undo_change", "get_change", "list_changes", "describe_tables", "lookup_artist_plan"]));
+    // Finding 3: Claude has no tool that writes; only the person's Apply click does.
+    expect(names).not.toContain("apply_change");
   });
 
   it("runs read-only queries and hides secrets", async () => {
-    const r = await call("run_query", { sql: "SELECT id, email, passwordHash FROM users ORDER BY id" });
-    expect(r.json.rows[0]).toEqual({ id: 1, email: "rami@example.com", passwordHash: "[hidden]" });
+    const r = await call("run_query", { sql: "SELECT * FROM users ORDER BY id" });
+    expect(r.json.rows[0].passwordHash).toBe("[hidden]");
+    const renamed = await call("run_query", { sql: "SELECT passwordHash AS x FROM users" });
+    expect(renamed.isError).toBe(true);
     const blocked = await call("run_query", { sql: "UPDATE users SET artswrkPro = 0" });
     expect(blocked.isError).toBe(true);
   });
@@ -144,41 +164,83 @@ describe.skipIf(!DB_URL)("Artswrk Data connector (integration)", () => {
     expect(r.text).toMatch(/live Stripe PRO/);
   });
 
+  it("finds a subscription stored on the account even under another email", async () => {
+    const r = await call("preview_plan_change", { user: "4", plan: "free", reason: "test" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/live Stripe PRO/);
+  });
+
   it("previews, applies and undoes a comp", async () => {
     const p = await call("preview_plan_change", { user: "3", plan: "pro", reason: "comp for teaching" });
     expect(p.json.warning).toMatch(/manual grant/);
     const [[before]] = await db.query<any[]>("SELECT artswrkPro, planTier FROM users WHERE id = 3");
     expect(before.planTier).toBe("artist_free");
-    const a = await call("apply_change", { change_id: p.json.change_id, approved_by_person: true });
-    expect(a.json.applied).toBe(true);
+    expect(p.json.approve_url).toBe(`${base}/connector/approve/${p.json.change_id}`);
+    const pending = await call("get_change", { change_id: p.json.change_id });
+    expect(pending.json.status).toBe("pending");
+    const a = await approve(p.json.approve_url);
+    expect(a.page).toContain("Apply change");
+    expect(a.html).toContain("Done");
     const [[after]] = await db.query<any[]>("SELECT artswrkPro, artswrkBasic, planTier FROM users WHERE id = 3");
     expect(after).toEqual({ artswrkPro: 1, artswrkBasic: 0, planTier: "artist_pro" });
-    const again = await call("apply_change", { change_id: p.json.change_id, approved_by_person: true });
-    expect(again.isError).toBe(true);
+    const again = await approve(p.json.approve_url);
+    expect(again.page).toContain("This change is <b>applied</b>");
     const u = await call("undo_change", { change_id: p.json.change_id, reason: "test undo" });
-    await call("apply_change", { change_id: u.json.change_id, approved_by_person: true });
+    await approve(u.json.approve_url);
     const [[restored]] = await db.query<any[]>("SELECT artswrkPro, planTier FROM users WHERE id = 3");
     expect(restored).toEqual({ artswrkPro: 0, planTier: "artist_free" });
     const log = await call("list_changes", {});
     expect(log.json.find((c: any) => c.id === p.json.change_id).status).toBe("undone");
   });
 
+  it("cancels, and rejects a forged or missing approval token", async () => {
+    const p = await call("preview_update", { table: "bookings", ids: [11], set: { hourlyRate: 99 }, reason: "test" });
+    const forged = await fetch(p.json.approve_url, { method: "POST", body: new URLSearchParams({ ts: String(Date.now()), token: "0".repeat(64), decision: "apply" }) });
+    expect(forged.status).toBe(400);
+    const c = await approve(p.json.approve_url, "cancel");
+    expect(c.html).toContain("Cancelled");
+    const [[b]] = await db.query<any[]>("SELECT hourlyRate FROM bookings WHERE id = 11");
+    expect(Number(b.hourlyRate)).toBe(60);
+  });
+
+  it("re-checks Stripe on undo and at Apply", async () => {
+    // Comp Fay to PRO, then she starts paying: undoing the comp must be refused.
+    const p = await call("preview_plan_change", { user: "3", plan: "pro", reason: "comp" });
+    await approve(p.json.approve_url);
+    await db.query("UPDATE users SET stripeSubscriptionId = 'sub_hidden' WHERE id = 3");
+    const u = await call("undo_change", { change_id: p.json.change_id, reason: "remove comp" });
+    expect(u.isError).toBe(true);
+    expect(u.text).toMatch(/live Stripe PRO/);
+    // A downgrade previewed before payment is still refused at Apply once they pay.
+    await db.query("UPDATE users SET stripeSubscriptionId = NULL WHERE id = 3");
+    const d = await call("preview_plan_change", { user: "3", plan: "free", reason: "end comp" });
+    expect(d.isError).toBe(false);
+    await db.query("UPDATE users SET stripeSubscriptionId = 'sub_hidden' WHERE id = 3");
+    const late = await approve(d.json.approve_url);
+    expect(late.status).toBe(409);
+    expect(late.html).toMatch(/live Stripe PRO/);
+    const [[f]] = await db.query<any[]>("SELECT planTier FROM users WHERE id = 3");
+    expect(f.planTier).toBe("artist_pro");
+  });
+
   it("updates bookings, locks protected columns, and refuses stale previews", async () => {
     const locked = await call("preview_update", { table: "bookings", ids: [10], set: { invoicePaymentToken: "x" }, reason: "test" });
     expect(locked.isError).toBe(true);
+    const paid = await call("preview_update", { table: "bookings", ids: [10], set: { paymentStatus: "paid" }, reason: "test" });
+    expect(paid.text).toMatch(/payment/);
     const plan = await call("preview_update", { table: "users", ids: [3], set: { planTier: "artist_pro" }, reason: "test" });
     expect(plan.text).toMatch(/preview_plan_change/);
     const p = await call("preview_update", { table: "bookings", ids: [10, 11], set: { startDate: "2026-12-12T16:00:00Z" }, reason: "rescheduled" });
     expect(p.json.rows).toHaveLength(2);
-    const a = await call("apply_change", { change_id: p.json.change_id, approved_by_person: true });
-    expect(a.json.applied).toBe(true);
+    const a = await approve(p.json.approve_url);
+    expect(a.html).toContain("Done");
     const [rows] = await db.query<any[]>("SELECT startDate FROM bookings ORDER BY id");
     expect(rows.map((r: any) => r.startDate.toISOString())).toEqual(["2026-12-12T16:00:00.000Z", "2026-12-12T16:00:00.000Z"]);
     const stale = await call("preview_update", { table: "bookings", ids: [10], set: { hourlyRate: 75 }, reason: "raise" });
     await db.query("UPDATE bookings SET hourlyRate = 55 WHERE id = 10");
-    const s = await call("apply_change", { change_id: stale.json.change_id, approved_by_person: true });
-    expect(s.isError).toBe(true);
-    expect(s.text).toMatch(/changed since the preview/);
+    const s = await approve(stale.json.approve_url);
+    expect(s.status).toBe(409);
+    expect(s.html).toMatch(/changed since the preview/);
     const [[b]] = await db.query<any[]>("SELECT hourlyRate FROM bookings WHERE id = 10");
     expect(Number(b.hourlyRate)).toBe(55);
   });
