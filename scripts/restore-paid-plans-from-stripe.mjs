@@ -43,6 +43,34 @@ const args = new Set(process.argv.slice(2));
 const APPLY = args.has("--apply");
 const FIX_BASIC = args.has("--fix-basic");
 const NO_SNAPSHOT = args.has("--no-snapshot");
+/*
+ * --stripe-is-truth: Ramita's rule, 2026-12-04 — "only people with a live
+ * Stripe subscription should have basic; everyone else can be downgraded to
+ * free." Sends every Basic artist with no live Stripe Basic or PRO entitlement
+ * to artist_free, overriding the four hold buckets below: comps the
+ * pre-incident leads mirror identifies, artists whose pre-incident plan is
+ * unknown, lapsed subscribers still holding a dead subscription ID, and rows
+ * the incident write never touched. The ambiguity quarantine above it still
+ * applies — a shared email or customer ID is held, never written.
+ */
+const STRIPE_IS_TRUTH = args.has("--stripe-is-truth");
+/*
+ * INCIDENT_WINDOW ("<from>,<to>", UTC): restrict Basic reverts to rows the
+ * incident write actually touched. Preferred over --no-snapshot once a
+ * snapshot is impossible — TiDB's GC safe point passed 2026-12-04 15:48 UTC,
+ * so AS OF TIMESTAMP can no longer reach before the 3 Dec write. A Basic row
+ * outside the window was already Basic beforehand, so it is a comp or legacy
+ * account. Caveat: updatedAt moves on any later edit, so a touched row edited
+ * since has drifted out of the window and will be held rather than reverted —
+ * that errs toward keeping access.
+ */
+const WINDOW = process.env.INCIDENT_WINDOW
+  ? process.env.INCIDENT_WINDOW.split(",").map((t) => Date.parse(t.trim() + "Z"))
+  : null;
+if (WINDOW && (WINDOW.length !== 2 || WINDOW.some(Number.isNaN))) {
+  console.error('INCIDENT_WINDOW must be "YYYY-MM-DD HH:MM:SS,YYYY-MM-DD HH:MM:SS" in UTC.');
+  process.exit(1);
+}
 
 // Live product IDs (see server/stripe-products.ts). Override via env if needed.
 const PRO_PRODUCT = process.env.RESTORE_ARTIST_PRO_PRODUCT_ID || "prod_OvKXdVHLUpHLCn";
@@ -50,22 +78,44 @@ const BASIC_PRODUCT = process.env.RESTORE_ARTIST_BASIC_PRODUCT_ID || "prod_Qcyd0
 // Statuses where the artist is still entitled to the plan.
 const ENTITLED = new Set(["active", "trialing", "past_due"]);
 
-if (!process.env.STRIPE_SECRET_KEY || !process.env.DATABASE_URL) {
-  console.error("Missing STRIPE_SECRET_KEY or DATABASE_URL.");
+/*
+ * STRIPE_ENTITLEMENTS_FILE satisfies the live-Stripe requirement without a
+ * live key in the environment. Artswrk's shared .env carries only sk_test by
+ * policy, so subscriptions.list() cannot run from a developer machine at all.
+ * Point this at a JSON array of
+ *   { plan, subscriptionId, priceId, status, customerId, email }
+ * pulled through an authorised live Stripe client and the reconcile logic below
+ * is identical — it just skips the API walk. This is how the 2026-12-04 repair
+ * was actually run.
+ *
+ * Pull it per PRICE and include EVERY price on both products: ARTIST_PRO has an
+ * inactive $10.99/mo price and ARTIST_BASIC has two legacy prices ($20/yr,
+ * $1.99/mo) still carrying live subscribers. Filtering to the two prices the
+ * app currently sells silently drops them.
+ */
+const ENTITLEMENTS_FILE = process.env.STRIPE_ENTITLEMENTS_FILE || null;
+if (!process.env.DATABASE_URL) {
+  console.error("Missing DATABASE_URL.");
   process.exit(1);
 }
-const key = process.env.STRIPE_SECRET_KEY;
-if (!/^(sk|rk)_live_/.test(key) && !args.has("--allow-test-key")) {
-  console.error("STRIPE_SECRET_KEY is not a live key. Production repair needs live Stripe data (or pass --allow-test-key for staging).");
-  process.exit(1);
+if (!ENTITLEMENTS_FILE) {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) {
+    console.error("Missing STRIPE_SECRET_KEY (or set STRIPE_ENTITLEMENTS_FILE).");
+    process.exit(1);
+  }
+  if (!/^(sk|rk)_live_/.test(key) && !args.has("--allow-test-key")) {
+    console.error("STRIPE_SECRET_KEY is not a live key. Production repair needs live Stripe data (or pass --allow-test-key for staging).");
+    process.exit(1);
+  }
 }
 const SNAPSHOT_URL = process.env.SNAPSHOT_DATABASE_URL || null;
-if (FIX_BASIC && !SNAPSHOT_URL && !NO_SNAPSHOT) {
-  console.error("--fix-basic needs SNAPSHOT_DATABASE_URL (preferred) or an explicit --no-snapshot.");
+if (FIX_BASIC && !SNAPSHOT_URL && !WINDOW && !STRIPE_IS_TRUTH && !NO_SNAPSHOT) {
+  console.error("--fix-basic needs SNAPSHOT_DATABASE_URL, INCIDENT_WINDOW, --stripe-is-truth, or an explicit --no-snapshot.");
   process.exit(1);
 }
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+const stripe = ENTITLEMENTS_FILE ? null : new Stripe(process.env.STRIPE_SECRET_KEY);
 const conn = await mysql.createConnection({ uri: process.env.DATABASE_URL, timezone: "Z" });
 const snap = SNAPSHOT_URL ? await mysql.createConnection({ uri: SNAPSHOT_URL, timezone: "Z" }) : null;
 
@@ -76,20 +126,33 @@ const rank = { basic: 1, pro: 2 };
 const byEmail = new Map();
 const byCustomer = new Map();
 const allSubs = [];
-for await (const sub of stripe.subscriptions.list({ status: "all", limit: 100, expand: ["data.customer"] })) {
-  if (!ENTITLED.has(sub.status)) continue;
-  const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
-  const email = typeof sub.customer === "object" && !sub.customer.deleted ? norm(sub.customer.email) : null;
-  for (const item of sub.items.data) {
-    const product = typeof item.price.product === "string" ? item.price.product : item.price.product?.id;
-    const plan = product === PRO_PRODUCT ? "pro" : product === BASIC_PRODUCT ? "basic" : null;
-    if (!plan) continue;
-    const ent = { plan, subscriptionId: sub.id, priceId: item.price.id, status: sub.status, customerId, email };
-    allSubs.push(ent);
-    for (const [map, key] of [[byEmail, email], [byCustomer, customerId]]) {
-      if (!key) continue;
-      const prev = map.get(key);
-      if (!prev || rank[plan] > rank[prev.plan]) map.set(key, ent);
+const record = (ent) => {
+  allSubs.push(ent);
+  for (const [map, k] of [[byEmail, ent.email], [byCustomer, ent.customerId]]) {
+    if (!k) continue;
+    const prev = map.get(k);
+    if (!prev || rank[ent.plan] > rank[prev.plan]) map.set(k, ent);
+  }
+};
+
+if (ENTITLEMENTS_FILE) {
+  const loaded = JSON.parse(fs.readFileSync(ENTITLEMENTS_FILE, "utf8"));
+  for (const e of loaded) {
+    if (!ENTITLED.has(e.status)) continue;
+    if (e.plan !== "pro" && e.plan !== "basic") continue;
+    record({ ...e, email: norm(e.email) });
+  }
+  console.log(`Loaded ${allSubs.length} live entitlement(s) from ${ENTITLEMENTS_FILE}.`);
+} else {
+  for await (const sub of stripe.subscriptions.list({ status: "all", limit: 100, expand: ["data.customer"] })) {
+    if (!ENTITLED.has(sub.status)) continue;
+    const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+    const email = typeof sub.customer === "object" && !sub.customer.deleted ? norm(sub.customer.email) : null;
+    for (const item of sub.items.data) {
+      const product = typeof item.price.product === "string" ? item.price.product : item.price.product?.id;
+      const plan = product === PRO_PRODUCT ? "pro" : product === BASIC_PRODUCT ? "basic" : null;
+      if (!plan) continue;
+      record({ plan, subscriptionId: sub.id, priceId: item.price.id, status: sub.status, customerId, email });
     }
   }
 }
@@ -99,9 +162,26 @@ console.log(`Stripe live subscriptions: ${proSubs} Artist PRO, ${basicSubs} Arti
 
 // ── 2. Our Artist accounts ───────────────────────────────────────────────────
 const [artists] = await conn.execute(
-  `SELECT id, email, stripeCustomerId, artswrkPro, artswrkBasic, planTier, stripeSubscriptionId, stripePriceId
+  `SELECT id, email, stripeCustomerId, artswrkPro, artswrkBasic, planTier, stripeSubscriptionId, stripePriceId, updatedAt
      FROM users WHERE userRole = 'Artist' AND deactivatedAt IS NULL`,
 );
+/*
+ * PRE_INCIDENT_LEADS_CUTOFF (UTC): pre-incident artswrkBasic, read from
+ * leads_contacts rows stamped before the cutoff. The 3 Dec Brevo leads sync
+ * ran 13:17-18:54 UTC, straddling the 18:02 write, so rows it stamped earlier
+ * preserve each artist's plan as it was beforehand. Keyed by email because
+ * leads_contacts stores no user id.
+ */
+const preBasic = process.env.PRE_INCIDENT_LEADS_CUTOFF ? new Map() : null;
+if (preBasic) {
+  const [pre] = await conn.execute(
+    `SELECT LOWER(TRIM(email)) e, artswrkBasic FROM leads_contacts WHERE updatedAt < ?`,
+    [process.env.PRE_INCIDENT_LEADS_CUTOFF],
+  );
+  for (const r of pre) if (r.e) preBasic.set(r.e, r.artswrkBasic === 1 ? 1 : 0);
+  console.log(`Pre-incident leads mirror: ${preBasic.size} artist(s) with a known plan before ${process.env.PRE_INCIDENT_LEADS_CUTOFF}.`);
+}
+
 const snapById = new Map();
 if (snap) {
   const [rows] = await snap.execute(`SELECT id, artswrkPro, artswrkBasic, planTier FROM users WHERE userRole = 'Artist'`);
@@ -147,7 +227,11 @@ for (const u of artists) {
   const base = { userId: u.id, email: u.email, before: `pro=${u.artswrkPro} basic=${u.artswrkBasic} tier=${u.planTier}` };
 
   if (ent?.plan === "pro") {
-    if (!(isPro && u.planTier === "artist_pro")) changes.push({ ...base, action: "restore_pro", after: "artist_pro", ent });
+    // u.artswrkBasic === 1 counts as needing the fix: the write below clears it,
+    // so a row left pro=1/basic=1 by the incident must not be skipped here.
+    if (!(isPro && u.artswrkBasic !== 1 && u.planTier === "artist_pro")) {
+      changes.push({ ...base, action: "restore_pro", after: "artist_pro", ent });
+    }
     continue;
   }
   if (ent?.plan === "basic") {
@@ -158,6 +242,41 @@ for (const u of artists) {
   }
   // No live Stripe subscription from here on.
   if (!FIX_BASIC || isPro || !isBasic) continue;
+  if (STRIPE_IS_TRUTH) {
+    changes.push({ ...base, action: "revert_false_basic", after: "artist_free", ent: null });
+    continue;
+  }
+  if (WINDOW) {
+    const t = u.updatedAt ? new Date(u.updatedAt).getTime() : null;
+    if (t === null || t < WINDOW[0] || t >= WINDOW[1]) {
+      held.push({ ...base, reason: "Basic but untouched by the incident write (pre-existing comp or legacy): left alone" });
+      continue;
+    }
+    if (u.stripeSubscriptionId || u.stripePriceId) {
+      held.push({ ...base, reason: `touched by the incident write but carries Stripe IDs (${u.stripeSubscriptionId ?? ""} ${u.stripePriceId ?? ""}): lapsed subscriber, review by hand` });
+      continue;
+    }
+    /*
+     * Require positive proof of having been FREE, not merely the absence of
+     * proof of having paid. Measured on the 3 Dec data: 5 of the rows the
+     * window rule alone would have reverted were already Basic beforehand —
+     * real comps carrying no Stripe subscription. Inferring "did not pay" from
+     * a missing record is what went wrong on 12 Nov.
+     */
+    if (preBasic) {
+      const was = preBasic.get(norm(u.email));
+      if (was === undefined) {
+        held.push({ ...base, reason: "no pre-incident leads row (sync had not reached them): pre-incident plan unknown, review by hand" });
+        continue;
+      }
+      if (was === 1) {
+        held.push({ ...base, reason: "leads mirror shows Basic before the incident (comp or legacy): left alone" });
+        continue;
+      }
+    }
+    changes.push({ ...base, action: "revert_false_basic", after: "artist_free", ent: null });
+    continue;
+  }
   if (snap) {
     const s = snapById.get(u.id);
     const wasPaid = s && (s.artswrkBasic === 1 || s.artswrkPro === 1 || s.planTier === "artist_basic" || s.planTier === "artist_pro");
@@ -199,15 +318,28 @@ if (!APPLY) {
   console.log("\nDRY RUN: nothing changed. Re-run with --apply to write these changes.");
 } else {
   const backup = `users_plan_backup_${stamp.replace(/-/g, "")}`;
+  // TiDB has no CREATE TABLE ... AS SELECT (err 1105, "not implemented yet"),
+  // which aborted the first 2026-12-04 apply attempt. Declare, then fill.
   await conn.execute(
-    `CREATE TABLE ${backup} AS SELECT id, artswrkPro, artswrkBasic, planTier, stripeSubscriptionId, stripePriceId, artistStripeProductId
-       FROM users WHERE userRole = 'Artist'`,
+    `CREATE TABLE ${backup} (
+       id BIGINT PRIMARY KEY, artswrkPro TINYINT, artswrkBasic TINYINT,
+       planTier VARCHAR(64), stripeSubscriptionId VARCHAR(255),
+       stripePriceId VARCHAR(255), artistStripeProductId VARCHAR(255))`,
   );
-  console.log(`\nBackup table created: ${backup} (undo source).`);
+  const [saved] = await conn.execute(
+    `INSERT INTO ${backup} (id, artswrkPro, artswrkBasic, planTier, stripeSubscriptionId, stripePriceId, artistStripeProductId)
+       SELECT id, artswrkPro, artswrkBasic, planTier, stripeSubscriptionId, stripePriceId, artistStripeProductId
+         FROM users WHERE userRole = 'Artist'`,
+  );
+  console.log(`\nBackup table created: ${backup} — ${saved.affectedRows} Artist rows saved (undo source).`);
+  if (!saved.affectedRows) {
+    console.error("Backup captured 0 rows; refusing to write. Investigate before retrying.");
+    process.exit(1);
+  }
   for (const c of changes) {
     if (c.action === "restore_pro") {
       await conn.execute(
-        `UPDATE users SET artswrkPro = 1, planTier = 'artist_pro', stripeSubscriptionId = ?, stripePriceId = ?, artistStripeProductId = ? WHERE id = ?`,
+        `UPDATE users SET artswrkPro = 1, artswrkBasic = 0, planTier = 'artist_pro', stripeSubscriptionId = ?, stripePriceId = ?, artistStripeProductId = ? WHERE id = ?`,
         [c.ent.subscriptionId, c.ent.priceId, c.ent.subscriptionId, c.userId],
       );
     } else if (c.action === "restore_basic") {
