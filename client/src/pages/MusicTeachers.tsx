@@ -1,3 +1,4 @@
+import Footer from "@/components/Footer";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import Navbar from "@/components/Navbar";
@@ -238,6 +239,7 @@ export default function MusicTeachers() {
           </a>
         </div>
       </section>
+      <Footer />
     </div>
   );
 }

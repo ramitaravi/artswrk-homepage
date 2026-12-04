@@ -1,3 +1,4 @@
+import Footer from "@/components/Footer";
 import { Link } from "wouter";
 import { Mail, Instagram, Linkedin } from "lucide-react";
 import Navbar from "@/components/Navbar";
@@ -254,6 +255,7 @@ export default function About() {
           </div>
         </div>
       </section>
+      <Footer />
     </div>
   );
 }
