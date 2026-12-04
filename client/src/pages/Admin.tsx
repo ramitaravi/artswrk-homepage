@@ -1747,7 +1747,19 @@ function ArtistsSection() {
               <Tag size={12} /> Add Affiliation
             </button>
             <select
-              onChange={e => { if (e.target.value) { bulkPlan.mutate({ artistIds: [...selectedIds], plan: e.target.value as any }); e.target.value = ""; } }}
+              onChange={e => {
+                const plan = e.target.value;
+                e.target.value = "";
+                if (!plan) return;
+                // Changing a plan used to fire on any dropdown change with no
+                // confirmation, even with thousands of artists selected for an
+                // email (3 Dec 2026 incident). Always confirm, with the count.
+                const label = plan === "pro" ? "PRO" : plan === "basic" ? "Basic" : "Free";
+                const n = selectedIds.size;
+                if (!window.confirm(`Change the plan of ${n.toLocaleString()} artist${n !== 1 ? "s" : ""} to ${label}?\n\nThis changes what they can access. It does not touch Stripe.`)) return;
+                if (n > 50 && window.prompt(`This affects ${n.toLocaleString()} artists. Type ${n} to confirm.`) !== String(n)) return;
+                bulkPlan.mutate({ artistIds: [...selectedIds], plan: plan as any });
+              }}
               defaultValue=""
               className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-gray-300 transition-colors cursor-pointer"
             >
