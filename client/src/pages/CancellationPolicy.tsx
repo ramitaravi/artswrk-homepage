@@ -1,3 +1,4 @@
+import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
 
 const LAST_UPDATED = "April 5, 2023";
@@ -52,6 +53,7 @@ export default function CancellationPolicy() {
         .prose-legal a { color: #F25722; text-decoration: none; }
         .prose-legal a:hover { text-decoration: underline; }
       `}</style>
+      <Footer />
     </div>
   );
 }

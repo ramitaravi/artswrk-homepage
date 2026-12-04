@@ -1,3 +1,4 @@
+import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
 
 const LAST_UPDATED = "February 19, 2026";
@@ -315,6 +316,7 @@ export default function PrivacyPolicy() {
         .prose-legal a { color: #F25722; text-decoration: none; }
         .prose-legal a:hover { text-decoration: underline; }
       `}</style>
+      <Footer />
     </div>
   );
 }
