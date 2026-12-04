@@ -3,6 +3,12 @@
 **For Claude Code.** Follow these steps in order. Stop and wait for Rami's
 approval at every step marked **STOP**. Never run `--apply` without it.
 
+## Cause is not yet confirmed
+Manus's investigation (4 Dec) found no evidence that the Bubble sync ran in the
+window: `sync_runs` has no runs since 29 Jul, and the 06:00 UTC cron failed.
+The exact payload written matches the Admin `bulkSetArtistPlan` override.
+The repair does not depend on knowing the cause.
+
 ## Background
 On 3 Dec 2026, 18:02–18:12 UTC, about 5,005 user rows were bulk-written from
 Bubble data. The result was `artswrkPro=0, artswrkBasic=1, planTier='artist_basic'`
@@ -42,6 +48,8 @@ Report to Rami:
 - the Stripe live PRO and Basic counts (PRO should be about 161)
 - the `restore_pro` and `restore_basic` counts
 - every unmatched Stripe subscription (paying, but no Artist account found)
+- every `held` row and its reason (duplicate emails, shared customer IDs,
+  conflicting matches). These are never written; Rami decides each one.
 - 5 sample rows from the CSV
 
 Sanity check: current PRO count plus `restore_pro` should come out close to

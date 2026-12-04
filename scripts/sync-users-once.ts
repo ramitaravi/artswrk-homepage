@@ -300,7 +300,7 @@ async function main() {
             phoneNumber=?, userRole=?, optionAvailability=?, location=?, businessOrIndividual=?, businessType=?,
             clientCompanyName=?, hiringCategory=?, bio=?, pronouns=?, instagram=?, tiktok=?, youtube=?, credits=?,
             website=?, masterArtistTypes=?, masterStyles=?, artistServices=?, artistTransportationAccommodation=?,
-            artswrkPro=?, artswrkBasic=?, priorityList=?, lateCancelCount=?, onboardingStep=?, userSignedUp=?, beta=?,
+            artswrkPro=COALESCE(artswrkPro, ?), artswrkBasic=COALESCE(artswrkBasic, ?), priorityList=?, lateCancelCount=?, onboardingStep=?, userSignedUp=?, beta=?,
             stripeCustomerId=?, artistStripeAccountId=?, artistStripeReturnCode=?, artistStripeProductId=?,
             artistStripeDateCreated=?, clientStripeCustomerId=?, clientStripeCardId=?, clientSubscriptionId=?,
             clientPremium=?, bubbleCreatedAt=?, bubbleModifiedAt=?

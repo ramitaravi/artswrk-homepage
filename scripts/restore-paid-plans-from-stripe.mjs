@@ -21,6 +21,11 @@
  *   - Matches Artist accounts by Stripe customer email first, then by
  *     stripeCustomerId (a customer-ID-only join caused the 12 Nov incident).
  *   - Never touches a live Stripe subscriber's access downward.
+ *   - Ambiguous matches are HELD, never written: an email shared by more than
+ *     one Artist account, a Stripe customer ID shared by more than one, or an
+ *     account whose email and customer ID point at different subscriptions
+ *     with different plans.
+ *   - Refuses to run with a non-live Stripe key (unless --allow-test-key).
  *   - On --apply, first copies every Artist row's plan columns into a backup
  *     table (users_plan_backup_<timestamp>) so the whole run can be undone.
  *   - Writes a CSV of every proposed change (contains emails: not committed).
@@ -47,6 +52,11 @@ const ENTITLED = new Set(["active", "trialing", "past_due"]);
 
 if (!process.env.STRIPE_SECRET_KEY || !process.env.DATABASE_URL) {
   console.error("Missing STRIPE_SECRET_KEY or DATABASE_URL.");
+  process.exit(1);
+}
+const key = process.env.STRIPE_SECRET_KEY;
+if (!/^(sk|rk)_live_/.test(key) && !args.has("--allow-test-key")) {
+  console.error("STRIPE_SECRET_KEY is not a live key. Production repair needs live Stripe data (or pass --allow-test-key for staging).");
   process.exit(1);
 }
 const SNAPSHOT_URL = process.env.SNAPSHOT_DATABASE_URL || null;
@@ -99,11 +109,38 @@ if (snap) {
   console.log(`Snapshot loaded: ${rows.length} Artist rows.`);
 }
 
+const emailCount = new Map();
+const custCount = new Map();
+for (const u of artists) {
+  const e = norm(u.email);
+  if (e) emailCount.set(e, (emailCount.get(e) ?? 0) + 1);
+  if (u.stripeCustomerId) custCount.set(u.stripeCustomerId, (custCount.get(u.stripeCustomerId) ?? 0) + 1);
+}
+
 const changes = [];
 const held = [];
 const matchedSubs = new Set();
 for (const u of artists) {
-  const ent = byEmail.get(norm(u.email)) ?? (u.stripeCustomerId ? byCustomer.get(u.stripeCustomerId) : undefined);
+  const e = norm(u.email);
+  const byE = e ? byEmail.get(e) : undefined;
+  const byC = u.stripeCustomerId ? byCustomer.get(u.stripeCustomerId) : undefined;
+  const pre = { userId: u.id, email: u.email, before: `pro=${u.artswrkPro} basic=${u.artswrkBasic} tier=${u.planTier}` };
+  if (byE && emailCount.get(e) > 1) {
+    held.push({ ...pre, reason: `email shared by ${emailCount.get(e)} Artist accounts; live ${byE.plan} sub ${byE.subscriptionId}` });
+    matchedSubs.add(byE.subscriptionId);
+    continue;
+  }
+  if (!byE && byC && custCount.get(u.stripeCustomerId) > 1) {
+    held.push({ ...pre, reason: `Stripe customer ${u.stripeCustomerId} shared by ${custCount.get(u.stripeCustomerId)} Artist accounts` });
+    matchedSubs.add(byC.subscriptionId);
+    continue;
+  }
+  if (byE && byC && byE.subscriptionId !== byC.subscriptionId && byE.plan !== byC.plan) {
+    held.push({ ...pre, reason: `email -> ${byE.plan} ${byE.subscriptionId}, customer ID -> ${byC.plan} ${byC.subscriptionId}` });
+    matchedSubs.add(byE.subscriptionId); matchedSubs.add(byC.subscriptionId);
+    continue;
+  }
+  const ent = byE ?? byC;
   if (ent) matchedSubs.add(ent.subscriptionId);
   const isPro = u.artswrkPro === 1;
   const isBasic = u.artswrkBasic === 1 || u.planTier === "artist_basic";
