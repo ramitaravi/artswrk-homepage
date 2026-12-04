@@ -47,7 +47,6 @@ async function upsertArtistFromBubble(artist: BubbleArtist): Promise<void> {
     artistServices: artist["Artist services"]
       ? JSON.stringify(artist["Artist services"])
       : null,
-    artswrkPro: artist["Artswrk Pro"] ?? false,
     ratingAverage: artist["Rating average"] ?? null,
     totalBookings: artist["Total bookings"] ?? null,
     mediaPhotos: artist.Portfolio ? JSON.stringify(artist.Portfolio) : null,
@@ -77,6 +76,9 @@ async function upsertArtistFromBubble(artist: BubbleArtist): Promise<void> {
     // New user — insert with Artist role
     await db.insert(users).values({
       ...profileData,
+      // Only new rows take Bubble's PRO flag; existing users keep the
+      // Stripe-driven value (Bubble must never downgrade a paid plan).
+      artswrkPro: artist["Artswrk Pro"] ?? false,
       bubbleId: artist._id,
       userRole: "Artist",
       bubbleCreatedAt: artist["Created Date"]

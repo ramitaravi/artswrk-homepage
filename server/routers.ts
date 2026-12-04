@@ -1210,26 +1210,9 @@ export const appRouter = router({
         return { queued: withEmail, skipped: targets.length - withEmail, total: targets.length };
       }),
 
-    /** Bulk-set plan flags (Basic/PRO) across a set of artists. */
-    bulkSetArtistPlan: protectedProcedure
-      .input(z.object({
-        artistIds: z.array(z.number()).min(1).max(5000),
-        plan: z.enum(["free", "basic", "pro"]),
-      }))
-      .mutation(async ({ input, ctx }) => {
-        if (ctx.user.openId !== ENV.ownerOpenId && ctx.user.role !== "admin") throw new Error("Forbidden: admin only");
-        const { setUserPlanFlags } = await import("./db");
-        // planTier is what real access checks gate on — the booleans alone
-        // used to leave real access unchanged while the admin UI showed the
-        // plan as "updated."
-        const flags = input.plan === "pro"
-          ? { artswrkPro: true, artswrkBasic: false, planTier: "artist_pro" as const }
-          : input.plan === "basic"
-          ? { artswrkPro: false, artswrkBasic: true, planTier: "artist_basic" as const }
-          : { artswrkPro: false, artswrkBasic: false, planTier: "artist_free" as const };
-        for (const id of input.artistIds) await setUserPlanFlags(id, flags);
-        return { updated: input.artistIds.length };
-      }),
+    // bulkSetArtistPlan was removed (Dec 2026): a one-click bulk plan change
+    // next to "Email Selected" downgraded ~5,000 artists on 3 Dec 2026. Paid
+    // plans come from Stripe; single-user test overrides use setUserPlan.
 
     /** Bulk-add an affiliation tag to a set of artists. */
     bulkAddAffiliation: protectedProcedure

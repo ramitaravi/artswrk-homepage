@@ -1609,14 +1609,6 @@ function ArtistsSection() {
     onError: (e) => alert("Bulk tag failed: " + e.message),
   });
 
-  const bulkPlan = trpc.admin.bulkSetArtistPlan.useMutation({
-    onSuccess: () => {
-      utils.admin.artists.invalidate();
-      setSelectedIds(new Set());
-    },
-    onError: (e) => alert("Bulk plan update failed: " + e.message),
-  });
-
   function toggleSelect(id: number) {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -1746,16 +1738,6 @@ function ArtistsSection() {
             <button onClick={() => setBulkTagOpen(true)} className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-gray-300 transition-colors">
               <Tag size={12} /> Add Affiliation
             </button>
-            <select
-              onChange={e => { if (e.target.value) { bulkPlan.mutate({ artistIds: [...selectedIds], plan: e.target.value as any }); e.target.value = ""; } }}
-              defaultValue=""
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-gray-300 transition-colors cursor-pointer"
-            >
-              <option value="" disabled>Set Plan…</option>
-              <option value="free">Free</option>
-              <option value="basic">Basic</option>
-              <option value="pro">PRO</option>
-            </select>
             <button onClick={() => setSelectedIds(new Set())} className="text-xs font-semibold text-gray-500 hover:text-[#111] px-2">
               Clear
             </button>

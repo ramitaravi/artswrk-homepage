@@ -631,8 +631,8 @@ async function syncUsers(conn, modifiedSince = null) {
           userRole=COALESCE(VALUES(userRole), userRole),
           slug=COALESCE(VALUES(slug), slug),
           location=COALESCE(VALUES(location), location),
-          artswrkPro=VALUES(artswrkPro),
-          artswrkBasic=VALUES(artswrkBasic),
+          -- artswrkPro / artswrkBasic are deliberately NOT updated here: paid
+          -- status comes from Stripe in the new app, never from Bubble.
           stripeCustomerId=COALESCE(VALUES(stripeCustomerId), stripeCustomerId),
           artistStripeAccountId=COALESCE(VALUES(artistStripeAccountId), artistStripeAccountId),
           artistStripeReturnCode=COALESCE(VALUES(artistStripeReturnCode), artistStripeReturnCode),
