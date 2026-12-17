@@ -36,6 +36,7 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { acquisitionRouter } from "./acquisitionRouter";
 import { artistProfileRouter } from "./artistProfileRouter";
 import { bubbleRouter } from "./bubbleRouter";
+import { certifiedRouter, linkCertifiedTeacherByEmail } from "./certified";
 import { getAllUsers, getUserByBubbleId, getUserByEmail, setUserPassword, getUserById, getUserByOpenId, createPasswordResetToken, getPasswordResetToken, deletePasswordResetToken, getArtistResumes, deleteArtistResume, applyToJob, getJobsByUserId, getJobStatsByUserId, getPublicJobs, getPublicJobsEnriched, getJobDetailById, getArtistJobApplications, getInterestedArtistsByClientId, getApplicantStatsByClientId, getApplicantsByJobId, getBookingsByClientId, getBookingStatsByClientId, getBookingsByJobId, getBookingById, getBookingByInterestedArtistId, getPaymentsByClientId, getPaymentStatsByClientId, getWalletStatsByClientId, getPendingPaymentsByClientId, getConversationsByClientId, getConversationsByArtistId, getMessagesByConversationId, getMessageStatsByClientId, getMessageStatsByArtistId, markConversationAsRead, getArtistById, getArtistHistoryForClient, createJob, activateJob, saveClientStripeCustomerId, saveClientSubscriptionId, createNewUser, updateUserOnboarding, activateBoost, getJobById, getArtistsList, getAdminOverviewStats, getAdminArtists, getAdminClients, getAdminJobs, getAdminBookings, getAdminPayments, getPremiumJobsByUserId, getPremiumJobById, getAllPremiumJobs, getPremiumJobInterestedArtists, getPremiumInterestedArtistsByCreatorId, getEnterpriseClients, getClientCompaniesByUserId, createClientCompany, createPremiumJob, getArtistJobsFeed, getArtistProJobsFeed, getArtistProApplications, getArtistBookings, getArtistPayments, getArtistSubscriptionInfo, saveArtistStripeCustomerId, saveArtistProSubscription, cancelArtistProSubscription, saveArtistBasicSubscription, setEnterprisePlan, getEnterpriseBillingInfo, saveEnterpriseStripeCustomerId, saveEnterpriseSubscription, cancelEnterpriseSubscription, recordEnterpriseJobUnlock, getUnlockedJobIds, isJobUnlocked, getBenefits, getOrCreateConversation, sendMessageToConversation, isClientJobUnlocked, canClientMessageArtist, canArtistMessageClient, createClientJobUnlock, getJobApplicantsWithDetails, getApplicantDetail, getAdminJobById, getAdminJobBookings, getMyAffiliations, createBookingFromApplicant, getConfirmedBookingsForJob, getArtistConfirmedBookings, confirmDirectPayment, setBookingPaymentMethod, markArtswrkInvoiceSubmitted, getReimbursementsByBookingId, createReimbursement, getBookingByApplicantId, getBookingByInvoiceToken, approveArtswrkInvoice, approveBookingPeriodInvoice, markInvoicePaid, getArtistWalletData, getArtistStripeConnectAccount, getArtistPastClients, getBookingAudit, recordBookingAudit, applyBookingEdit, cancelBooking, markBookingPaidManually, withdrawBookingInvoice, getLateCancellations, createArtistInvoiceBooking, declineArtswrkInvoice, createAdminBooking, listAdminBookings, getAdminBookingDetail, getBookingPeriodById, submitBookingPeriod, markPeriodInvoicePaid, getBookingPeriodByInvoiceToken, getArtistAdminBookings, getClientAdminBookings, getArtistInvoicesAwaiting, getDuePeriods, markPeriodNotified, getReimbursementsByPeriodId, getSavedArtistsByClientId, toggleSavedArtist, getAllAffiliations, getAllAffiliationsForAdmin, getArtistAffiliationIds, findOrCreateAffiliation, setArtistAffiliations, addArtistAffiliation, getAllMasterServiceTypes, getArtistTypeCounts, getArtistAffiliations, getFeaturedArtists, upsertClientCompany, getPublicCompanyPage, updateClientCompanyById, getClientCompaniesList, resolveMasterArtistTypeNames, resolveMasterServiceTypeNames, resolveMasterArtistTypeIds, resolveMasterServiceTypeIds, resolveMasterStyleTypeIds, resolveMasterStyleTypeNames, getAllMasterArtistTypes, getAllMasterStyleTypes, resolveJobServiceType, normalizeSocialLink, getSubscriptionReconciliation, getBoostSummary, proposeBookingRate, clearBookingRateProposal, acceptBookingRateProposal, markJobConfirmed, markApplicantConfirmed } from "./db";
 import { getMarketplaceBookingValue } from "./marketplaceValue";
 import { invokeLLM } from "./_core/llm";
@@ -443,6 +444,7 @@ export const appRouter = router({
   acquisition: acquisitionRouter,
   artistProfile: artistProfileRouter,
   bubble: bubbleRouter,
+  certified: certifiedRouter,
   leads: leadsRouter,
 
   auth: router({
@@ -1098,6 +1100,8 @@ export const appRouter = router({
         for (const affiliationId of affiliationIds) {
           await addArtistAffiliation(newId, affiliationId);
         }
+        // Certified through Acrobatic Arts / Tap Roots? Claim that profile.
+        await linkCertifiedTeacherByEmail(newId, input.email);
 
         // Awaited, not fire-and-forget — an un-awaited send here would still
         // usually complete on its own, but it has nothing keeping it alive if
@@ -3756,6 +3760,8 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           }
           throw err;
         }
+        // Certified through Acrobatic Arts / Tap Roots? Claim that profile.
+        await linkCertifiedTeacherByEmail(newUser.id, email);
         // Create session cookie so user is logged in immediately
         const sessionToken = await sdk.createSessionToken(newUser.openId, {
           name: `${input.firstName} ${input.lastName}`,
@@ -5365,6 +5371,7 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           passwordHash,
           clientCompanyName: input.companyName?.trim() || undefined,
         });
+        await linkCertifiedTeacherByEmail(newUser.id, email);
         const sessionToken = await sdk.createSessionToken(newUser.openId, {
           name: `${firstName} ${lastName}`,
           expiresInMs: ONE_YEAR_MS,

@@ -1,6 +1,8 @@
 import {
   boolean,
+  date,
   double,
+  index,
   int,
   longtext,
   mysqlEnum,
@@ -1393,6 +1395,82 @@ export const userAffiliations = mysqlTable("user_affiliations", {
 });
 export type UserAffiliation = typeof userAffiliations.$inferSelect;
 export type InsertUserAffiliation = typeof userAffiliations.$inferInsert;
+
+// ─── Certified Teacher Directory ──────────────────────────────────────────────
+
+/**
+ * Teachers certified through Acrobatic Arts, Aerial Arts and Tap Roots, from
+ * their backoffice (migration 0061). NOT Artswrk users: userId is set only when
+ * someone joins Artswrk with the same email. See shared/certified.ts.
+ */
+export const certifiedTeachers = mysqlTable("certified_teachers", {
+  id: int("id").autoincrement().primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  firstName: varchar("firstName", { length: 128 }),
+  lastName: varchar("lastName", { length: 128 }),
+  city: varchar("city", { length: 128 }),
+  state: varchar("state", { length: 128 }),
+  country: varchar("country", { length: 128 }),
+  division: varchar("division", { length: 128 }),
+  /** Comma-separated program keys the teacher holds any license in. */
+  programs: varchar("programs", { length: 255 }),
+  /** Comma-separated program keys with a current license. */
+  currentPrograms: varchar("currentPrograms", { length: 255 }),
+  isCurrent: boolean("isCurrent").default(false).notNull(),
+  /** Best license status rank (licenseStatusRank); drives "current first". */
+  statusRank: int("statusRank").default(99).notNull(),
+  userId: int("userId"),
+  claimedAt: timestamp("claimedAt"),
+  /** Hidden from studios: test/internal accounts and removal requests. */
+  hidden: boolean("hidden").default(false).notNull(),
+  hiddenReason: varchar("hiddenReason", { length: 256 }),
+  sourceSyncedAt: timestamp("sourceSyncedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (t) => ({
+  emailUniq: uniqueIndex("certified_teachers_email_uniq").on(t.email),
+  userIdx: index("certified_teachers_user").on(t.userId),
+  placeIdx: index("certified_teachers_place").on(t.country, t.state),
+  sortIdx: index("certified_teachers_sort").on(t.hidden, t.isCurrent, t.statusRank),
+}));
+export type CertifiedTeacher = typeof certifiedTeachers.$inferSelect;
+
+export const certifiedLicenses = mysqlTable("certified_licenses", {
+  id: int("id").autoincrement().primaryKey(),
+  teacherId: int("teacherId").notNull(),
+  /** "<backoffice>:<license record id>", e.g. "acro:26524". */
+  sourceKey: varchar("sourceKey", { length: 64 }).notNull(),
+  program: varchar("program", { length: 64 }).notNull(),
+  licenseType: varchar("licenseType", { length: 128 }),
+  course: varchar("course", { length: 256 }),
+  event: varchar("event", { length: 256 }),
+  status: varchar("status", { length: 64 }),
+  startDate: date("startDate", { mode: "string" }),
+  endDate: date("endDate", { mode: "string" }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (t) => ({
+  sourceUniq: uniqueIndex("certified_licenses_source_uniq").on(t.sourceKey),
+  teacherIdx: index("certified_licenses_teacher").on(t.teacherId),
+}));
+export type CertifiedLicense = typeof certifiedLicenses.$inferSelect;
+
+export const certifiedCourses = mysqlTable("certified_courses", {
+  id: int("id").autoincrement().primaryKey(),
+  teacherId: int("teacherId").notNull(),
+  sourceKey: varchar("sourceKey", { length: 64 }).notNull(),
+  program: varchar("program", { length: 64 }).notNull(),
+  course: varchar("course", { length: 256 }),
+  startDate: date("startDate", { mode: "string" }),
+  endDate: date("endDate", { mode: "string" }),
+  venue: varchar("venue", { length: 256 }),
+  result: varchar("result", { length: 64 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (t) => ({
+  sourceUniq: uniqueIndex("certified_courses_source_uniq").on(t.sourceKey),
+  teacherIdx: index("certified_courses_teacher").on(t.teacherId),
+}));
+export type CertifiedCourse = typeof certifiedCourses.$inferSelect;
 
 // ─── Rate Conversion Table ────────────────────────────────────────────────────
 

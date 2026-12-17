@@ -30,8 +30,7 @@ import {
   Sparkles,
   CheckCircle2,
   LayoutGrid,
-  UserCheck,
-} from "lucide-react";
+  UserCheck, BadgeCheck } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { isNavItemActive } from "@shared/nav";
 import { isArtistAccount } from "@shared/accountRole";
@@ -58,6 +57,8 @@ const CLIENT_PREMIUM_NAV: NavItem[] = [
   // instead of discovering it after clicking.
   { label: "Browse Artists", icon: <Users size={18} />, href: "/app/artists", premium: true },
   { label: "My Artists", icon: <Star size={18} />, href: "/app/artists?tab=my", premium: true },
+  // Not premium-gated: every studio can see who is certified near them.
+  { label: "Certified Teachers", icon: <BadgeCheck size={18} />, href: "/app/certified-teachers" },
   // Sub Lists and Community are hidden for launch — neither is finished, and
   // we don't want anyone reaching them. Removing them from the nav is not
   // enough on its own: /app/lists and /app/community had no gate of any kind,

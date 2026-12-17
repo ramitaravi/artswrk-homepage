@@ -15,6 +15,7 @@ import DashJobs from "./pages/dashboard/DashJobs";
 import Bookings from "./pages/dashboard/Bookings";
 import Payments from "./pages/dashboard/Payments";
 import Artists from "./pages/dashboard/Artists";
+import CertifiedTeachers, { CertifiedTeacherProfile } from "./pages/dashboard/CertifiedTeachers";
 import Messages from "./pages/dashboard/Messages";
 import CompanyPage from "./pages/dashboard/CompanyPage";
 // Hidden for launch — see the redirected routes below.
@@ -302,6 +303,13 @@ function Router() {
             <ArtistProfile />
           </DashboardLayout>
         )}
+      </Route>
+      {/* Certified teacher directory (Acrobatic Arts, Aerial Arts, Tap Roots) */}
+      <Route path="/app/certified-teachers">
+        {() => <DashRoute component={CertifiedTeachers} />}
+      </Route>
+      <Route path="/app/certified-teachers/:id">
+        {() => <DashRoute component={CertifiedTeacherProfile} />}
       </Route>
       <Route path="/app/company">
         {() => <DashRoute component={CompanyPage} />}
