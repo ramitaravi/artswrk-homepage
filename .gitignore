@@ -132,3 +132,6 @@ scripts/_geocode_backfill_failed.json
 # Output of scripts/restore-paid-plans-from-stripe.mjs (contains customer emails)
 restore-paid-plans-*.csv
 pro-restore-accounts-*.csv
+
+# Certified teacher exports hold teachers' emails — never commit them (public repo)
+certified-teachers*.json
