@@ -29,6 +29,7 @@
 import mysql from "mysql2/promise";
 import { readFileSync } from "node:fs";
 import * as dotenv from "dotenv";
+import { recomputePrograms } from "./certified-recompute";
 import {
   CERT_PROGRAMS,
   certProgramFromLicenseType,
@@ -40,6 +41,7 @@ import {
 dotenv.config();
 
 const WRITE = process.argv.includes("--write");
+const FACULTY_KEYS = CERT_PROGRAMS.filter((p) => p.group === "faculty").map((p) => p.key);
 const FILE = process.argv.slice(2).find((a) => a.endsWith(".json"));
 if (!FILE) { console.error("Pass the path of the certified-teachers JSON file."); process.exit(1); }
 if (!process.env.DATABASE_URL) { console.error("DATABASE_URL not set"); process.exit(1); }
@@ -158,7 +160,8 @@ for (let i = 0; i < teachers.length; i += BATCH) {
     const byEmail = new Map<string, { id: number; userId: number | null }>(idRows.map((r: any) => [r.email, r]));
     const ids = idRows.map((r: any) => r.id);
 
-    await c.query(`DELETE FROM certified_licenses WHERE teacherId IN (?)`, [ids]);
+    // Faculty rosters (BDC) are loaded by their own script: keep them.
+    await c.query(`DELETE FROM certified_licenses WHERE teacherId IN (?) AND program NOT IN (?)`, [ids, FACULTY_KEYS]);
     await c.query(`DELETE FROM certified_courses WHERE teacherId IN (?)`, [ids]);
     const licRows = batch.flatMap((t) => t.licenses.map((l) => [byEmail.get(t.email)!.id, cut(l.sourceKey, 64), l.program,
       cut(l.licenseType, 128), cut(l.course, 256), cut(l.event, 256), cut(l.status, 64), day(l.startDate), day(l.endDate)]));
@@ -180,6 +183,8 @@ for (let i = 0; i < teachers.length; i += BATCH) {
         [courseRows],
       );
     }
+
+    await recomputePrograms(c, ids);
 
     // Tag linked accounts with the matching affiliation(s).
     for (const t of batch) {

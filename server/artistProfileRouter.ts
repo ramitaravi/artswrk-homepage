@@ -1,3 +1,4 @@
+import { getCertificationsForUsers, hasArtistUnlock } from "./certified";
 import { z } from "zod";
 import { eq, count, desc } from "drizzle-orm";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -136,6 +137,7 @@ export const artistProfileRouter = router({
         location: user.location || "",
         profilePicture: user.profilePicture || "",
         isPro: user.artswrkPro ?? false,
+        certifications: (await getCertificationsForUsers([user.id]))[user.id] ?? [],
         bookingCount: liveBookingCount || user.bookingCount || 0,
         ratingScore: user.ratingScore ?? 0,
         reviewCount: user.reviewCount ?? 0,
@@ -247,9 +249,11 @@ export const artistProfileRouter = router({
           const [viewer] = await db.select({ role: users.role, planTier: users.planTier }).from(users).where(eq(users.id, viewerId)).limit(1);
           hasFullAccess = viewer?.role === "admin"
             || viewer?.planTier === "client_premium"
-            || viewer?.planTier === "enterprise_subscription";
+            || viewer?.planTier === "enterprise_subscription"
+            || await hasArtistUnlock(viewerId, input.userId);
         }
       }
+      const certifications = (await getCertificationsForUsers([user.id]))[user.id] ?? [];
 
       const [masterArtistTypeNames, masterServiceTypeNames] = await Promise.all([
         resolveMasterArtistTypeNames(parseJsonArray(user.masterArtistTypes)),
@@ -267,6 +271,7 @@ export const artistProfileRouter = router({
         location: user.location || "",
         profilePicture: user.profilePicture || "",
         isPro: user.artswrkPro ?? false,
+        certifications,
         bookingCount: liveBookingCount || user.bookingCount || 0,
         ratingScore: user.ratingScore ?? 0,
         reviewCount: user.reviewCount ?? 0,

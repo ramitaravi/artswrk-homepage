@@ -4,6 +4,7 @@ import {
   double,
   index,
   int,
+  json,
   longtext,
   mysqlEnum,
   mysqlTable,
@@ -1425,10 +1426,27 @@ export const certifiedTeachers = mysqlTable("certified_teachers", {
   hidden: boolean("hidden").default(false).notNull(),
   hiddenReason: varchar("hiddenReason", { length: 256 }),
   sourceSyncedAt: timestamp("sourceSyncedAt"),
+  /** Secret for the claim-your-profile link (migration 0062). */
+  claimToken: varchar("claimToken", { length: 64 }),
+  /** Curated profile, filled before the teacher claims it. */
+  bio: text("bio"),
+  photoUrl: text("photoUrl"),
+  credits: text("credits"),
+  styles: varchar("styles", { length: 512 }),
+  sourceUrl: varchar("sourceUrl", { length: 512 }),
+  /** Team-only (rate, travel, form answers). Never sent to studios. */
+  privateNotes: json("privateNotes"),
+  /** Curated profiles are invited only once someone on the team approves them. */
+  approvedAt: timestamp("approvedAt"),
+  approvedByUserId: int("approvedByUserId"),
+  invitedAt: timestamp("invitedAt"),
+  inviteCount: int("inviteCount").default(0).notNull(),
+  emailOptOut: boolean("emailOptOut").default(false).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (t) => ({
   emailUniq: uniqueIndex("certified_teachers_email_uniq").on(t.email),
+  claimTokenUniq: uniqueIndex("certified_teachers_claim_token_uniq").on(t.claimToken),
   userIdx: index("certified_teachers_user").on(t.userId),
   placeIdx: index("certified_teachers_place").on(t.country, t.state),
   sortIdx: index("certified_teachers_sort").on(t.hidden, t.isCurrent, t.statusRank),
@@ -1471,6 +1489,40 @@ export const certifiedCourses = mysqlTable("certified_courses", {
   teacherIdx: index("certified_courses_teacher").on(t.teacherId),
 }));
 export type CertifiedCourse = typeof certifiedCourses.$inferSelect;
+
+/** A studio paid $40 to message one artist without subscribing (0062). */
+export const artistUnlocks = mysqlTable("artist_unlocks", {
+  id: int("id").autoincrement().primaryKey(),
+  clientUserId: int("clientUserId").notNull(),
+  artistUserId: int("artistUserId"),
+  certifiedTeacherId: int("certifiedTeacherId"),
+  stripeSessionId: varchar("stripeSessionId", { length: 255 }).notNull(),
+  stripePaymentIntentId: varchar("stripePaymentIntentId", { length: 255 }),
+  amountCents: int("amountCents").default(4000).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (t) => ({
+  sessionUniq: uniqueIndex("artist_unlocks_session_uniq").on(t.stripeSessionId),
+  clientArtistIdx: index("artist_unlocks_client_artist").on(t.clientUserId, t.artistUserId),
+  clientTeacherIdx: index("artist_unlocks_client_teacher").on(t.clientUserId, t.certifiedTeacherId),
+}));
+
+/** Messages and job invites to teachers who haven't claimed yet (0062). */
+export const studioOutreach = mysqlTable("studio_outreach", {
+  id: int("id").autoincrement().primaryKey(),
+  clientUserId: int("clientUserId").notNull(),
+  certifiedTeacherId: int("certifiedTeacherId"),
+  artistUserId: int("artistUserId"),
+  kind: varchar("kind", { length: 16 }).notNull(),
+  jobId: int("jobId"),
+  message: text("message"),
+  emailedAt: timestamp("emailedAt"),
+  deliveredAt: timestamp("deliveredAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (t) => ({
+  teacherIdx: index("studio_outreach_teacher").on(t.certifiedTeacherId, t.deliveredAt),
+  clientIdx: index("studio_outreach_client").on(t.clientUserId, t.createdAt),
+  inviteUniq: uniqueIndex("studio_outreach_invite_uniq").on(t.clientUserId, t.certifiedTeacherId, t.artistUserId, t.kind, t.jobId),
+}));
 
 // ─── Rate Conversion Table ────────────────────────────────────────────────────
 

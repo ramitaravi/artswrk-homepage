@@ -15,6 +15,8 @@ import {
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { useUpgrade, audienceForPlanTier, UPGRADE_MONTHLY_LIST_PRICE } from "@/lib/useUpgrade";
+import { CertBadges, InviteToJobButton, MessageUnlockDialog } from "@/components/certified/CertifiedUI";
+import { certProgramLabel } from "@shared/certified";
 import { formatLocation } from "@/lib/utils";
 import { useAuth } from "@/_core/hooks/useAuth";
 
@@ -436,6 +438,7 @@ export default function ArtistProfile({
   const { user: viewer } = useAuth();
   const upgradeAudience = audienceForPlanTier((viewer as any)?.planTier);
   const isEnterpriseViewer = upgradeAudience === "enterprise";
+  const isArtistViewer = (viewer as any)?.userRole === "Artist";
 
   const { data: profile, isLoading, error } = trpc.artistProfile.getPublicProfile.useQuery(
     { userId: artistId },
@@ -451,6 +454,7 @@ export default function ArtistProfile({
   const canMessage = messagePermission?.allowed ?? false;
 
   const { start: startUpgrade, pending: upgradePending } = useUpgrade();
+  const [unlockOpen, setUnlockOpen] = useState(false);
 
   const handleShare = () => {
     const url = window.location.href;
@@ -502,21 +506,22 @@ export default function ArtistProfile({
           )}
         </div>
         <div>
-          <p className="text-lg font-black text-[#111]">{lockedName}'s full profile is locked</p>
+          <p className="text-lg font-semibold text-[#111]">{lockedName}</p>
           <p className="text-sm text-gray-500 mt-1 max-w-sm">
             {isEnterpriseViewer
-              ? "Subscribe to Artswrk Enterprise to view bios, social links, and contact info — and message artists directly."
-              : "Subscribe to Artswrk Premium to view bios, social links, and contact info — and message artists directly."}
+              ? "Subscribe to Artswrk Enterprise to see bios and links and message artists. Inviting to a job is free."
+              : "Premium, or $40 for just this artist, opens the full profile and messaging. Inviting to a job is free."}
           </p>
         </div>
-        <button
-          onClick={() => startUpgrade({ audience: upgradeAudience })}
-          disabled={upgradePending}
-          className="flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold text-white bg-[#111] hover:opacity-90 transition-opacity disabled:opacity-60"
-        >
-          {upgradePending ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-          Subscribe to connect — {UPGRADE_MONTHLY_LIST_PRICE[upgradeAudience]}
-        </button>
+        {lp.certifications?.length > 0 && <CertBadges items={lp.certifications} size={36} max={4} className="justify-center" />}
+        <div className="w-full max-w-xs space-y-3">
+          <InviteToJobButton target={{ artistUserId: artistId }} name={lockedName} />
+          <button type="button" onClick={() => setUnlockOpen(true)}
+            className="w-full h-12 rounded-full border border-gray-300 bg-white text-[15px] font-semibold text-[#111] hover:border-[#111] flex items-center justify-center gap-2">
+            <Lock size={15} /> See full profile &amp; message
+          </button>
+        </div>
+        <MessageUnlockDialog open={unlockOpen} onOpenChange={setUnlockOpen} target={{ artistUserId: artistId }} name={lockedName} />
         <button onClick={backToArtists} className="text-sm text-gray-400 font-semibold hover:text-[#111]">← Back to Artists</button>
       </div>
     );
@@ -584,6 +589,14 @@ export default function ArtistProfile({
               <span className="text-sm text-gray-500">({p.bookingCount ?? 0} Bookings)</span>
             </div>
 
+            {/* Certifications and verified faculty */}
+            {p.certifications?.length > 0 && (
+              <div className="flex items-center gap-2">
+                <CertBadges items={p.certifications} size={30} max={4} />
+                <span className="text-xs font-medium text-[#111] truncate">{certProgramLabel(p.certifications[0].program)}</span>
+              </div>
+            )}
+
             {/* Location + Joined */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
               {p.location && (
@@ -606,31 +619,24 @@ export default function ArtistProfile({
               </div>
             )}
 
-            {/* Message button — locked unless the client subscribes or already
-                has a thread with this artist (same rule the server enforces). */}
+            {/* Invite to a Job (free) leads; Message sits right under it —
+                Premium or a $40 unlock for this one artist (same rule the
+                server enforces in canClientMessageArtist). */}
+            {!isArtistViewer && <InviteToJobButton target={{ artistUserId: artistId }} name={displayName} />}
             {canMessage ? (
               <Link href="/app/messages">
-                <button className="w-full py-3 rounded-xl bg-[#111] text-white text-sm font-bold hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
-                  <MessageSquare size={14} /> Message
+                <button className="w-full h-12 rounded-full border border-gray-300 bg-white text-[#111] text-[15px] font-semibold hover:border-[#111] transition-colors flex items-center justify-center gap-2">
+                  <MessageSquare size={15} /> Message
                 </button>
               </Link>
             ) : (
-              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2">
-                <button
-                  disabled
-                  className="w-full py-3 rounded-xl bg-gray-200 text-gray-500 text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed"
-                >
+              <>
+                <button type="button" onClick={() => setUnlockOpen(true)}
+                  className="w-full h-12 rounded-full border border-gray-300 bg-white text-[#111] text-[15px] font-semibold hover:border-[#111] transition-colors flex items-center justify-center gap-2">
                   <Lock size={14} /> Message
                 </button>
-                <p className="text-xs text-gray-500 text-center">
-                  Messaging artists is a Premium feature.
-                </p>
-                <Link href="/app/settings">
-                  <button className="w-full py-2 rounded-lg bg-[#F25722] text-white text-xs font-bold hover:bg-[#d94a1a] transition-colors">
-                    Upgrade to Premium
-                  </button>
-                </Link>
-              </div>
+                <MessageUnlockDialog open={unlockOpen} onOpenChange={setUnlockOpen} target={{ artistUserId: artistId }} name={displayName} />
+              </>
             )}
 
             {/* Public profile link */}

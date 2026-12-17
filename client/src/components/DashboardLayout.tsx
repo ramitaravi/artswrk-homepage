@@ -44,6 +44,14 @@ interface NavItem {
   badge?: number;
 }
 
+// Browse Artists sub-pages. Certified teachers sits right under All artists.
+const BROWSE_ARTISTS_CHILDREN = [
+  { label: "All artists", href: "/app/artists" },
+  { label: "Certified teachers", href: "/app/certified-teachers", icon: <BadgeCheck size={11} /> },
+  { label: "Schools", href: "/app/schools" },
+  { label: "Master faculty", href: "/app/master-faculty" },
+];
+
 // Client (hirer) nav
 const CLIENT_CORE_NAV: NavItem[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, href: "/app" },
@@ -55,10 +63,10 @@ const CLIENT_PREMIUM_NAV: NavItem[] = [
   // Browse Artists and My Artists live here rather than in the core nav: both
   // are gated, and a free account should be able to see that from the sidebar
   // instead of discovering it after clicking.
-  { label: "Browse Artists", icon: <Users size={18} />, href: "/app/artists", premium: true },
+  // Browse Artists (All artists / Certified teachers / Schools / Master
+  // faculty) is its own group above this section: browsing is free for every
+  // studio; messaging is Premium or a $40 one-artist unlock.
   { label: "My Artists", icon: <Star size={18} />, href: "/app/artists?tab=my", premium: true },
-  // Not premium-gated: every studio can see who is certified near them.
-  { label: "Certified Teachers", icon: <BadgeCheck size={18} />, href: "/app/certified-teachers" },
   // Sub Lists and Community are hidden for launch — neither is finished, and
   // we don't want anyone reaching them. Removing them from the nav is not
   // enough on its own: /app/lists and /app/community had no gate of any kind,
@@ -347,6 +355,13 @@ export default function DashboardLayout({ children, fullHeight = false }: { chil
               ]}
             />
             <NavLink key="/app/bookings" item={{ label: "Bookings", icon: <Calendar size={18} />, href: "/app/bookings" }} isArtist={false} />
+            <CollapsibleNavItem
+              label="Browse Artists"
+              icon={<Users size={18} />}
+              isArtist={false}
+              defaultOpen={true}
+              children={BROWSE_ARTISTS_CHILDREN}
+            />
           </>
         )}
 

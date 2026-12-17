@@ -36,7 +36,8 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { acquisitionRouter } from "./acquisitionRouter";
 import { artistProfileRouter } from "./artistProfileRouter";
 import { bubbleRouter } from "./bubbleRouter";
-import { certifiedRouter, linkCertifiedTeacherByEmail } from "./certified";
+import { certifiedRouter, linkCertifiedTeacherByEmail, claimByToken, hasArtistUnlock } from "./certified";
+import { affiliationCollection } from "@shared/certified";
 import { getAllUsers, getUserByBubbleId, getUserByEmail, setUserPassword, getUserById, getUserByOpenId, createPasswordResetToken, getPasswordResetToken, deletePasswordResetToken, getArtistResumes, deleteArtistResume, applyToJob, getJobsByUserId, getJobStatsByUserId, getPublicJobs, getPublicJobsEnriched, getJobDetailById, getArtistJobApplications, getInterestedArtistsByClientId, getApplicantStatsByClientId, getApplicantsByJobId, getBookingsByClientId, getBookingStatsByClientId, getBookingsByJobId, getBookingById, getBookingByInterestedArtistId, getPaymentsByClientId, getPaymentStatsByClientId, getWalletStatsByClientId, getPendingPaymentsByClientId, getConversationsByClientId, getConversationsByArtistId, getMessagesByConversationId, getMessageStatsByClientId, getMessageStatsByArtistId, markConversationAsRead, getArtistById, getArtistHistoryForClient, createJob, activateJob, saveClientStripeCustomerId, saveClientSubscriptionId, createNewUser, updateUserOnboarding, activateBoost, getJobById, getArtistsList, getAdminOverviewStats, getAdminArtists, getAdminClients, getAdminJobs, getAdminBookings, getAdminPayments, getPremiumJobsByUserId, getPremiumJobById, getAllPremiumJobs, getPremiumJobInterestedArtists, getPremiumInterestedArtistsByCreatorId, getEnterpriseClients, getClientCompaniesByUserId, createClientCompany, createPremiumJob, getArtistJobsFeed, getArtistProJobsFeed, getArtistProApplications, getArtistBookings, getArtistPayments, getArtistSubscriptionInfo, saveArtistStripeCustomerId, saveArtistProSubscription, cancelArtistProSubscription, saveArtistBasicSubscription, setEnterprisePlan, getEnterpriseBillingInfo, saveEnterpriseStripeCustomerId, saveEnterpriseSubscription, cancelEnterpriseSubscription, recordEnterpriseJobUnlock, getUnlockedJobIds, isJobUnlocked, getBenefits, getOrCreateConversation, sendMessageToConversation, isClientJobUnlocked, canClientMessageArtist, canArtistMessageClient, createClientJobUnlock, getJobApplicantsWithDetails, getApplicantDetail, getAdminJobById, getAdminJobBookings, getMyAffiliations, createBookingFromApplicant, getConfirmedBookingsForJob, getArtistConfirmedBookings, confirmDirectPayment, setBookingPaymentMethod, markArtswrkInvoiceSubmitted, getReimbursementsByBookingId, createReimbursement, getBookingByApplicantId, getBookingByInvoiceToken, approveArtswrkInvoice, approveBookingPeriodInvoice, markInvoicePaid, getArtistWalletData, getArtistStripeConnectAccount, getArtistPastClients, getBookingAudit, recordBookingAudit, applyBookingEdit, cancelBooking, markBookingPaidManually, withdrawBookingInvoice, getLateCancellations, createArtistInvoiceBooking, declineArtswrkInvoice, createAdminBooking, listAdminBookings, getAdminBookingDetail, getBookingPeriodById, submitBookingPeriod, markPeriodInvoicePaid, getBookingPeriodByInvoiceToken, getArtistAdminBookings, getClientAdminBookings, getArtistInvoicesAwaiting, getDuePeriods, markPeriodNotified, getReimbursementsByPeriodId, getSavedArtistsByClientId, toggleSavedArtist, getAllAffiliations, getAllAffiliationsForAdmin, getArtistAffiliationIds, findOrCreateAffiliation, setArtistAffiliations, addArtistAffiliation, getAllMasterServiceTypes, getArtistTypeCounts, getArtistAffiliations, getFeaturedArtists, upsertClientCompany, getPublicCompanyPage, updateClientCompanyById, getClientCompaniesList, resolveMasterArtistTypeNames, resolveMasterServiceTypeNames, resolveMasterArtistTypeIds, resolveMasterServiceTypeIds, resolveMasterStyleTypeIds, resolveMasterStyleTypeNames, getAllMasterArtistTypes, getAllMasterStyleTypes, resolveJobServiceType, normalizeSocialLink, getSubscriptionReconciliation, getBoostSummary, proposeBookingRate, clearBookingRateProposal, acceptBookingRateProposal, markJobConfirmed, markApplicantConfirmed } from "./db";
 import { getMarketplaceBookingValue } from "./marketplaceValue";
 import { invokeLLM } from "./_core/llm";
@@ -3101,7 +3102,8 @@ export const appRouter = router({
             const v = viewer as any;
             hasFullAccess = viewer?.role === "admin"
               || v?.planTier === "client_premium"
-              || v?.planTier === "enterprise_subscription";
+              || v?.planTier === "enterprise_subscription"
+              || await hasArtistUnlock(viewerId, input.artistId);
           }
         }
 
@@ -3165,6 +3167,8 @@ export const appRouter = router({
         search: z.string().optional(),
         artistType: z.string().optional(),
         affiliationId: z.number().optional(),
+        /** A Browse Artists collection (Schools, Master faculty). */
+        collection: z.enum(["schools", "faculty"]).optional(),
         /** Location text from the Places field — city-matched. */
         locationQuery: z.string().optional(),
         /** Coordinates of the selected place — enables true radius search. */
@@ -3173,12 +3177,16 @@ export const appRouter = router({
         radiusMiles: z.number().min(1).max(1000).optional(),
       }))
       .query(async ({ input }) => {
+        const affiliationIds = input.collection
+          ? (await getAllAffiliations()).filter((a: any) => affiliationCollection(a.display) === input.collection).map((a: any) => a.id)
+          : undefined;
         return getArtistsList({
           limit: input.limit,
           offset: input.offset,
           search: input.search || undefined,
           artistType: input.artistType || undefined,
           affiliationId: input.affiliationId || undefined,
+          affiliationIds,
           locationQuery: input.locationQuery || undefined,
           locationLat: input.locationLat,
           locationLng: input.locationLng,
@@ -3747,6 +3755,8 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
         lastName: z.string().min(1),
         email: z.string().email(),
         password: passwordSchema,
+        /** From a claim-your-profile link: claim that profile whatever the email. */
+        claimToken: z.string().min(16).max(64).optional(),
       }))
       .mutation(async ({ input, ctx }) => {
         const email = input.email.toLowerCase().trim();
@@ -3760,7 +3770,9 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           }
           throw err;
         }
-        // Certified through Acrobatic Arts / Tap Roots? Claim that profile.
+        // Certified (Acrobatic Arts, Tap Roots) or BDC Faculty? Claim that
+        // profile — by the claim link if they came from one, else by email.
+        if (input.claimToken) await claimByToken(input.claimToken, newUser.id).catch(() => null);
         await linkCertifiedTeacherByEmail(newUser.id, email);
         // Create session cookie so user is logged in immediately
         const sessionToken = await sdk.createSessionToken(newUser.openId, {

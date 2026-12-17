@@ -199,6 +199,20 @@ export const STRIPE_PRODUCTS = {
     mode: "payment" as const,
   },
   /**
+   * Message one artist without subscribing — $40 one-time (Dec 2026, per
+   * Mandy). No Stripe Price exists yet, so checkout uses price_data at this
+   * amount; set STRIPE_ARTIST_UNLOCK_PRICE_ID to pin a real Price later.
+   */
+  ARTIST_UNLOCK: {
+    productId: undefined as string | undefined,
+    priceId: process.env.STRIPE_ARTIST_UNLOCK_PRICE_ID || "",
+    name: "Artswrk Artist Unlock",
+    description: "Message this artist directly — one-time, no subscription.",
+    amount: 4000,
+    currency: "usd",
+    mode: "payment" as const,
+  },
+  /**
    * Client Premium subscription — $65/mo or $650/yr.
    * Same fallback-was-live-mode issue as CLIENT_JOB_UNLOCK above, same fix:
    * real STRIPE_TEST_ prices created via the API and added to .env 2026-08-31.

@@ -65,3 +65,24 @@ describe("certified teacher rules", () => {
     expect(normalizeCertEmail("  Hello@Example-Studio.com ")).toBe("hello@example-studio.com");
   });
 });
+
+import { affiliationCollection, certIssuerName, certProgramsInGroup } from "./certified";
+
+describe("collections and faculty", () => {
+  it("sorts affiliations into Schools, Master faculty and certifications", () => {
+    expect(affiliationCollection("NYU Tisch")).toBe("schools");
+    expect(affiliationCollection("BDC")).toBe("schools"); // student/alumni tag, not faculty
+    expect(affiliationCollection("BDC Faculty")).toBe("faculty");
+    expect(affiliationCollection("Steps on Broadway")).toBe("faculty");
+    expect(affiliationCollection("Acrobatic Arts")).toBe("certification");
+  });
+  it("keeps BDC Faculty out of the certification group", () => {
+    expect(certProgramsInGroup("faculty")).toEqual(["bdc-faculty"]);
+    expect(certProgramsInGroup("certification")).not.toContain("bdc-faculty");
+  });
+  it("names who sent the invite", () => {
+    expect(certIssuerName(["bdc-faculty", "acrobatic-arts"])).toBe("Broadway Dance Center");
+    expect(certIssuerName(["tap-roots"])).toBe("Tap Roots");
+    expect(certIssuerName(["acrobatic-arts", "tap-roots"])).toBe("Acrobatic Arts");
+  });
+});

@@ -35,3 +35,15 @@ https://claude.ai/artifact/6tcoPgV62bj8mbi3QQpuWK.
 
 Re-running is safe: each teacher's licenses and courses are replaced with the
 file's, admin-hidden teachers stay hidden, and claimed profiles stay linked.
+
+
+## Dec 17, 2026: claim flow, BDC Faculty, $40 unlock
+
+- **Pricing (per Mandy):** browsing is free for every studio. Message needs Premium or a $40 one-time unlock for one artist (`artist_unlocks`, Stripe checkout type `artist_unlock`). Invite to a Job is free.
+- **Browse Artists sidebar:** All artists, Certified teachers, Schools (`/app/schools`), Master faculty (`/app/master-faculty`).
+- **BDC Faculty** is a program in group `faculty`, loaded by `scripts/import-bdc-faculty.ts` from the opt-in form. Bios and headshots are read from each BDC Faculty page. Rate, travel and booking preference are saved in `privateNotes` (team only, never public).
+- **Curated review:** faculty reach studios only after Admin › Invite queue › Approve. The team sends invites by hand (Copy invite), then marks them invited.
+- **Claim:** `/claim/:token` → set password → photo → roles → live. It fills only empty profile fields and delivers held studio messages into Messages.
+- **Emails to people who never signed up** (studio outreach) stay off until `CERTIFIED_OUTREACH_EMAILS=true`.
+
+Deploy order: migration 0061, then 0062. Then dry-run both imports, review the output, and run with `--write`.

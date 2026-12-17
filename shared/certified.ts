@@ -8,14 +8,34 @@
  * moment someone joins Artswrk with the same email.
  */
 
+/**
+ * group "certification": a license the teacher earned (Acrobatic Arts, Tap
+ * Roots…), shown under Browse Artists → Certified teachers.
+ * group "faculty": a studio's verified faculty roster (BDC Faculty), shown
+ * under Browse Artists → Master faculty. Same tables, same claim flow.
+ */
 export const CERT_PROGRAMS = [
-  { key: "acrobatic-arts", label: "Acrobatic Arts", affiliation: "Acrobatic Arts" },
-  { key: "acrodance-preschool", label: "AcroDance PreSchool", affiliation: "Acrobatic Arts" },
-  { key: "aerial-arts", label: "Aerial Arts", affiliation: "Acrobatic Arts" },
-  { key: "aca-adjudicator", label: "Adjudicator (ACA)", affiliation: "Acrobatic Arts" },
-  { key: "tap-roots", label: "Tap Roots", affiliation: "Tap Roots" },
-  { key: "baton-arts", label: "Baton Arts", affiliation: "Acrobatic Arts" },
+  { key: "acrobatic-arts", label: "Acrobatic Arts", affiliation: "Acrobatic Arts", group: "certification" },
+  { key: "acrodance-preschool", label: "AcroDance PreSchool", affiliation: "Acrobatic Arts", group: "certification" },
+  { key: "aerial-arts", label: "Aerial Arts", affiliation: "Acrobatic Arts", group: "certification" },
+  { key: "aca-adjudicator", label: "Adjudicator (ACA)", affiliation: "Acrobatic Arts", group: "certification" },
+  { key: "tap-roots", label: "Tap Roots", affiliation: "Tap Roots", group: "certification" },
+  { key: "baton-arts", label: "Baton Arts", affiliation: "Acrobatic Arts", group: "certification" },
+  { key: "bdc-faculty", label: "BDC Faculty", affiliation: "BDC Faculty", group: "faculty" },
 ] as const;
+
+export type CertGroup = (typeof CERT_PROGRAMS)[number]["group"];
+
+export function certProgramsInGroup(group: CertGroup): CertProgramKey[] {
+  return CERT_PROGRAMS.filter((p) => p.group === group).map((p) => p.key);
+}
+
+/** Who sent the teacher here, for the claim page and emails. */
+export function certIssuerName(programKeys: readonly string[]): string {
+  if (programKeys.includes("bdc-faculty")) return "Broadway Dance Center";
+  if (programKeys.some((k) => k === "tap-roots") && !programKeys.some((k) => k !== "tap-roots")) return "Tap Roots";
+  return "Acrobatic Arts";
+}
 
 export type CertProgramKey = (typeof CERT_PROGRAMS)[number]["key"];
 
@@ -103,6 +123,8 @@ export function certBadge(
       if (k.includes("hoop")) return { img: "/certified/aa-hoop-theory.png", alt: "Aerial Arts Hoop Theory" };
       if (k.includes("silk")) return { chip: "Aerial Silks" };
       return { chip: "Aerial Arts" };
+    case "bdc-faculty":
+      return { img: "/certified/bdc-faculty.png", alt: "Broadway Dance Center Faculty" };
     default:
       return { chip: certProgramLabel(program) };
   }
@@ -122,3 +144,24 @@ export function certPublicName(firstName: string | null | undefined, lastName: s
 export function normalizeCertEmail(email: string | null | undefined): string {
   return (email ?? "").trim().toLowerCase();
 }
+
+/**
+ * Browse Artists collections. Affiliations have no type column, so they are
+ * sorted by name: faculty rosters, certification programs, and everything
+ * else (universities, conservatories, training programs) is a school.
+ */
+const FACULTY_AFFILIATION = /(faculty|\bsteps\b|wrk experience)/i;
+const CERT_AFFILIATION = /^(acrobatic arts|tap roots)$/i;
+
+export type ArtistCollection = "schools" | "faculty";
+
+export function affiliationCollection(display: string | null | undefined): ArtistCollection | "certification" {
+  const d = (display ?? "").trim();
+  if (CERT_AFFILIATION.test(d)) return "certification";
+  if (FACULTY_AFFILIATION.test(d)) return "faculty";
+  return "schools";
+}
+
+/** Pricing for messaging one artist without a subscription. */
+export const ARTIST_UNLOCK_PRICE_CENTS = 4000;
+export const ARTIST_UNLOCK_PRICE_LABEL = "$40";

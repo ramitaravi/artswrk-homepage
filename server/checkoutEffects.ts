@@ -64,6 +64,24 @@ export async function applyCheckoutSessionCompleted(session: any): Promise<void>
   // re-activating an already-active job and sending the wrong "Your job is
   // live!" email instead of ever recording the actual payment (no case existed
   // for any of these event types until now).
+  // $40 one-artist unlock. Carries no job_id, so it must come first and return.
+  if (eventType === "artist_unlock" && userId) {
+    const artistUserId = session.metadata?.artist_user_id ? parseInt(session.metadata.artist_user_id) : null;
+    const certifiedTeacherId = session.metadata?.certified_teacher_id ? parseInt(session.metadata.certified_teacher_id) : null;
+    const { recordArtistUnlock } = await import("./certified");
+    await recordArtistUnlock({
+      clientUserId: userId,
+      artistUserId: artistUserId || null,
+      certifiedTeacherId: certifiedTeacherId || null,
+      stripeSessionId: session.id,
+      stripePaymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : null,
+      amountCents: session.amount_total ?? 4000,
+    });
+    if (session.customer) await saveClientStripeCustomerId(userId, session.customer);
+    console.log(`[Checkout] Artist unlock for client ${userId}: artist ${artistUserId ?? "-"} / teacher ${certifiedTeacherId ?? "-"}`);
+    return;
+  }
+
   if (jobId && eventType === "boost") {
     const dailyBudget = session.metadata?.daily_budget ? parseFloat(session.metadata.daily_budget) : 10;
     const durationDays = session.metadata?.duration_days ? parseInt(session.metadata.duration_days) : 7;
