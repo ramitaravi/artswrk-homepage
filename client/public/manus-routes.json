@@ -1,0 +1,214 @@
+{
+  "routes": [
+    {
+      "path": "/"
+    },
+    {
+      "path": "/jobs"
+    },
+    {
+      "path": "/pro"
+    },
+    {
+      "path": "/pro/:jobSlug"
+    },
+    {
+      "path": "/jobs/:jobSlug/apply"
+    },
+    {
+      "path": "/jobs/:jobSlug"
+    },
+    {
+      "path": "/jobs/:locationSlug/:legacyJobSlug/apply"
+    },
+    {
+      "path": "/jobs/:locationSlug/:legacyJobSlug"
+    },
+    {
+      "path": "/login"
+    },
+    {
+      "path": "/forgot-password"
+    },
+    {
+      "path": "/reset-password"
+    },
+    {
+      "path": "/post-job/success"
+    },
+    {
+      "path": "/post-job"
+    },
+    {
+      "path": "/signup"
+    },
+    {
+      "path": "/client-onboarding"
+    },
+    {
+      "path": "/artist-onboarding"
+    },
+    {
+      "path": "/join"
+    },
+    {
+      "path": "/join/artist"
+    },
+    {
+      "path": "/terms"
+    },
+    {
+      "path": "/privacy-policy"
+    },
+    {
+      "path": "/cancellation-policy"
+    },
+    {
+      "path": "/about"
+    },
+    {
+      "path": "/browse"
+    },
+    {
+      "path": "/dance-competitions"
+    },
+    {
+      "path": "/dance-studios"
+    },
+    {
+      "path": "/acrobatic-arts"
+    },
+    {
+      "path": "/music-schools"
+    },
+    {
+      "path": "/dance-teachers"
+    },
+    {
+      "path": "/dance-judges"
+    },
+    {
+      "path": "/music-teachers"
+    },
+    {
+      "path": "/production"
+    },
+    {
+      "path": "/app"
+    },
+    {
+      "path": "/app/jobs"
+    },
+    {
+      "path": "/app/jobs/:jobId"
+    },
+    {
+      "path": "/app/enterprise/jobs/:jobId"
+    },
+    {
+      "path": "/app/bookings"
+    },
+    {
+      "path": "/app/bookings/:bookingId"
+    },
+    {
+      "path": "/app/payments"
+    },
+    {
+      "path": "/app/messages"
+    },
+    {
+      "path": "/app/artists"
+    },
+    {
+      "path": "/app/artists/:artistId"
+    },
+    {
+      "path": "/app/company"
+    },
+    {
+      "path": "/app/lists"
+    },
+    {
+      "path": "/app/community"
+    },
+    {
+      "path": "/app/benefits"
+    },
+    {
+      "path": "/app/companies"
+    },
+    {
+      "path": "/app/profile"
+    },
+    {
+      "path": "/app/pro-jobs"
+    },
+    {
+      "path": "/app/settings"
+    },
+    {
+      "path": "/subscribe/basic"
+    },
+    {
+      "path": "/subscribe/pro"
+    },
+    {
+      "path": "/dashboard"
+    },
+    {
+      "path": "/dashboard/:rest*"
+    },
+    {
+      "path": "/artist-dashboard"
+    },
+    {
+      "path": "/book/:slug"
+    },
+    {
+      "path": "/studio/:userId"
+    },
+    {
+      "path": "/studio/:userId/:companyId"
+    },
+    {
+      "path": "/enterprise/messages"
+    },
+    {
+      "path": "/enterprise/:jobId"
+    },
+    {
+      "path": "/enterprise"
+    },
+    {
+      "path": "/admin-dashboard"
+    },
+    {
+      "path": "/leads"
+    },
+    {
+      "path": "/leads/facebook"
+    },
+    {
+      "path": "/leads/contacts"
+    },
+    {
+      "path": "/leads/lists"
+    },
+    {
+      "path": "/leads/campaigns"
+    },
+    {
+      "path": "/leads/unsubscribes"
+    },
+    {
+      "path": "/leads/crm"
+    },
+    {
+      "path": "/admin"
+    },
+    {
+      "path": "/invoice/:token"
+    }
+  ]
+}
