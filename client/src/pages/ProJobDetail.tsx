@@ -335,7 +335,11 @@ export default function ProJobDetail() {
   const applyRef = useRef<HTMLDivElement>(null);
 
   const { start: startUpgrade, pending: upgradePending } = useUpgrade();
-  const unlockPro = () => startUpgrade({ audience: "artist", returnPath: jobUrl });
+  // Monthly ($10.99, no trial) or yearly ($110, 7-day trial). Each opens its
+  // own Checkout session, so the annual trial stays annual-only — see the
+  // upsell note on ARTIST_PRO.monthly in server/stripe-products.ts.
+  const [proInterval, setProInterval] = useState<"month" | "year">("month");
+  const unlockPro = () => startUpgrade({ audience: "artist", interval: proInterval, returnPath: jobUrl });
 
   // Sync applied state + summary from server once loaded.
   // Use functional update so an already-set in-session summary is never overwritten.
@@ -675,21 +679,45 @@ export default function ProJobDetail() {
                   </p>
                   <p className="text-white/80 text-xs mt-0.5">PRO jobs are exclusive to Artswrk PRO members.</p>
                 </div>
-                <div className="bg-white p-3.5">
+                <div className="bg-white p-4 space-y-3">
+                  <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
+                    <span className="text-sm font-bold text-[#111]">Artswrk PRO</span>
+                    <div role="group" aria-label="Billing" className="inline-flex p-0.5 gap-0.5 rounded-full bg-gray-100">
+                      {(["month", "year"] as const).map((iv) => (
+                        <button
+                          key={iv}
+                          type="button"
+                          aria-pressed={proInterval === iv}
+                          onClick={() => setProInterval(iv)}
+                          className={`h-7 px-3 rounded-full text-xs font-semibold transition-colors ${proInterval === iv ? "bg-white text-[#111] shadow-sm" : "text-gray-500 hover:text-[#111]"}`}
+                        >
+                          {iv === "month" ? "Monthly" : "Yearly"}
+                        </button>
+                      ))}
+                    </div>
+                    {proInterval === "month" ? (
+                      <button
+                        type="button"
+                        onClick={() => setProInterval("year")}
+                        className="text-xs font-semibold text-[#b0006a] hover:underline"
+                      >
+                        Save $22 + 7 days free with yearly
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-[#b0006a]">Saving $22 · 7 days free</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    <span className="font-semibold text-[#111] tabular-nums">{proInterval === "month" ? "$10.99/mo" : "$110/yr"}</span>
+                    {" · PRO jobs, partner discounts & more"}
+                  </p>
                   <button
                     onClick={unlockPro}
                     disabled={upgradePending}
-                    className="w-full text-left rounded-xl border border-gray-100 hover:border-pink-200 hover:bg-pink-50/30 transition-colors p-3.5 disabled:opacity-60"
+                    className="artist-grad-bg w-full h-11 rounded-full text-sm font-bold text-white hover:opacity-90 transition-opacity disabled:opacity-60 flex items-center justify-center gap-2"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-[#111]">Artswrk PRO</span>
-                      <span className="text-sm font-black text-[#ec008c] flex-shrink-0">
-                        $110/yr →
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      PRO jobs, partner discounts &amp; more · or $10.99/mo
-                    </p>
+                    {upgradePending ? <Loader2 size={14} className="animate-spin" /> : null}
+                    {proInterval === "year" ? "Start Free Trial" : "Join PRO to Apply"} →
                   </button>
                 </div>
               </div>
