@@ -2388,6 +2388,7 @@ export async function getArtistsList({
   search,
   artistType,
   affiliationId,
+  affiliationIds,
   locationQuery,
   locationLat,
   locationLng,
@@ -2398,6 +2399,8 @@ export async function getArtistsList({
   search?: string;
   artistType?: string;
   affiliationId?: number;
+  /** Any of these (a Browse Artists collection: Schools, Master faculty). */
+  affiliationIds?: number[];
   /** Free-text location (city name or full formatted address). */
   locationQuery?: string;
   /** Coordinates from Google Places — enables true radius filtering. */
@@ -2494,6 +2497,12 @@ export async function getArtistsList({
       sql`${users.id} IN (SELECT artistUserId FROM user_affiliations WHERE affiliationId = ${affiliationId})`
     );
   }
+  if (!affiliationId && affiliationIds) {
+    const ids = affiliationIds.filter((n) => Number.isInteger(n));
+    conditions.push(ids.length
+      ? sql`${users.id} IN (SELECT artistUserId FROM user_affiliations WHERE affiliationId IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}))`
+      : sql`1 = 0`);
+  }
 
   const where = and(...conditions);
 
@@ -2547,7 +2556,13 @@ export async function getArtistsList({
     return { ...a, typeNames };
   });
 
-  return { artists, total: Number(countRow?.count ?? 0) };
+  // Certification / faculty badges for the cards. Never fails the list.
+  const { getCertificationsForUsers } = await import("./certified");
+  const certs = await getCertificationsForUsers(artists.map((a: any) => a.id));
+  return {
+    artists: artists.map((a: any) => ({ ...a, certifications: certs[a.id] ?? [] })),
+    total: Number(countRow?.count ?? 0),
+  };
 }
 
 /**
@@ -4807,7 +4822,11 @@ export async function canClientMessageArtist(clientUserId: number, artistUserId:
   const u = user as any;
   if (user.role === "admin" || u.planTier === "client_premium" || u.planTier === "enterprise_subscription") return true;
 
-  // An existing thread is the only other way in — never revoke a conversation
+  // A $40 unlock for this one artist (or for the certified profile they claimed).
+  const { hasArtistUnlock } = await import("./certified");
+  if (await hasArtistUnlock(clientUserId, artistUserId)) return true;
+
+  // An existing thread is the other way in — never revoke a conversation
   // that's already underway.
   const convoRows = await db.execute(
     `SELECT id FROM conversations WHERE clientUserId = ${clientUserId} AND artistUserId = ${artistUserId} LIMIT 1`

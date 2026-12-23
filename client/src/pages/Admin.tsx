@@ -6,6 +6,7 @@
  * Protected: only accessible when logged in as admin or owner.
  */
 
+import InviteQueue from "./admin/InviteQueue";
 import { useState, useEffect, useRef, type MutableRefObject } from "react";
 import AdminBookingControls, { AdminBookingHistory } from "@/components/AdminBookingControls";
 import { bookingMoney, bookingRateLabel, bookingRatesFrom, hasManualTotals, isHourlyRateBooking, processingFeeFor } from "@shared/bookingRates";
@@ -20,6 +21,7 @@ import {
   Plus, Edit2, Mail, ChevronDown, ToggleLeft, ToggleRight, Instagram, Link as LinkIcon, Send, Copy, Loader2,
   Gift, Trash2, LayoutGrid, List as ListIcon, Tag, SlidersHorizontal,
   Upload, Image as ImageIcon, Check,
+  BadgeCheck,
 } from "lucide-react";
 import { ADMIN_SESSION_COOKIE_NAME, IMPERSONATION_MARKER_COOKIE } from "@shared/const";
 import { Link } from "wouter";
@@ -34,7 +36,7 @@ import { useLocationField } from "@/hooks/useLocationField";
 import { toast } from "sonner";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-type AdminSection = "dashboard" | "artists" | "clients" | "jobs" | "pro-jobs" | "enterprise-clients" | "bookings" | "admin-bookings" | "payments" | "subscriptions" | "benefits" | "emails" | "settings";
+type AdminSection = "dashboard" | "artists" | "clients" | "jobs" | "pro-jobs" | "enterprise-clients" | "bookings" | "admin-bookings" | "payments" | "subscriptions" | "benefits" | "emails" | "settings" | "invite-queue";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function fmt$(cents: number) {
@@ -68,6 +70,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "artists", label: "Artists", icon: <Users size={16} /> },
       { id: "clients", label: "Clients", icon: <Building2 size={16} /> },
       { id: "enterprise-clients", label: "Enterprise", icon: <Building2 size={16} /> },
+      { id: "invite-queue", label: "Invite queue", icon: <BadgeCheck size={16} /> },
     ],
   },
   {
@@ -7770,6 +7773,7 @@ export default function Admin() {
           {section === "subscriptions" && <SubscriptionsSection />}
           {section === "benefits" && <BenefitsSection />}
           {section === "emails" && <EmailsSection />}
+          {section === "invite-queue" && <InviteQueue />}
           {section === "settings" && <SettingsSection user={user} />}
         </div>
       </main>

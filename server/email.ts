@@ -1122,3 +1122,85 @@ export async function sendInternalSubscriptionAlert({
   });
   return sendSimpleEmail({ to: "contact@artswrk.com", subject: "Subscription Updated!", html });
 }
+
+// ─── Certified teachers & faculty: claim and outreach ───────────────────────
+/**
+ * CT1 — "Your profile is ready, claim it." For a certified teacher or faculty
+ * member who has not joined Artswrk yet. Sent only from the admin invite queue
+ * (never automatically). BDC faculty invites are sent by hand; this template
+ * is also what the admin "copy invite" text is built from.
+ */
+export function renderCertifiedClaimEmail(data: {
+  firstName: string; issuer: string; credentialLine: string; claimUrl: string;
+}): { subject: string; html: string } {
+  const subject = data.issuer === "Broadway Dance Center"
+    ? "Your BDC Faculty profile on Artswrk is ready"
+    : `Your ${data.issuer} certification is now on Artswrk`;
+  const html = renderEmailShell({
+    accent: "artist",
+    headline: "Your profile is ready \u2728",
+    preheader: `${data.issuer} \u00d7 Artswrk \u2014 studios can already find you.`,
+    bodyHtml:
+      para("Hi " + b(data.firstName || "there") + ",") +
+      para(`We built your Artswrk profile with your ${b(data.credentialLine)} badge, so studios looking for verified teachers can find and book you.`) +
+      para("Take a look, fix anything you like, and set a password. It takes about a minute."),
+    ctaText: "See my profile",
+    ctaUrl: data.claimUrl,
+    footerNote: "Not you, or don\u2019t want a profile? Reply to this email and we\u2019ll remove it.",
+  });
+  return { subject, html };
+}
+
+export async function sendCertifiedClaimEmail(data: {
+  to: string; firstName: string; issuer: string; credentialLine: string; claimUrl: string;
+}): Promise<boolean> {
+  const { subject, html } = renderCertifiedClaimEmail(data);
+  return sendSimpleEmail({ to: data.to, subject, html });
+}
+
+/**
+ * CT2 — A studio messaged or invited a teacher who hasn't claimed yet. The
+ * message itself waits in Artswrk; the email only says who and links to claim.
+ */
+export async function sendCertifiedOutreachEmail(data: {
+  to: string; firstName: string; studioName: string; kind: "message" | "job_invite";
+  jobTitle?: string | null; claimUrl: string;
+}): Promise<boolean> {
+  const isInvite = data.kind === "job_invite";
+  const html = renderEmailShell({
+    accent: "artist",
+    headline: isInvite ? "A studio invited you to a job" : "A studio wants to reach you",
+    preheader: `${data.studioName} found you through your certification on Artswrk.`,
+    bodyHtml:
+      para("Hi " + b(data.firstName || "there") + ",") +
+      para(isInvite
+        ? `${b(data.studioName)} invited you to apply${data.jobTitle ? " for " + b(sanitizeUserText(data.jobTitle, 120)) : ""}.`
+        : `${b(data.studioName)} sent you a message on Artswrk.`) +
+      para("Claim your free profile to read it and reply."),
+    ctaText: isInvite ? "See the job" : "Read the message",
+    ctaUrl: data.claimUrl,
+    footerNote: "You\u2019re getting this because you\u2019re a certified teacher. Reply to stop these emails.",
+  });
+  return sendSimpleEmail({
+    to: data.to,
+    subject: isInvite ? `${data.studioName} invited you to a job` : `${data.studioName} sent you a message`,
+    html,
+  });
+}
+
+/** CT3 — Invite to a Job, for an artist who is already on Artswrk. */
+export async function sendJobInviteEmail(data: {
+  to: string; firstName: string; studioName: string; jobTitle?: string | null; jobUrl: string;
+}): Promise<boolean> {
+  const html = renderEmailShell({
+    accent: "artist",
+    headline: "You\u2019re invited to apply \u{1F389}",
+    preheader: `${data.studioName} invited you to a job on Artswrk.`,
+    bodyHtml:
+      para("Hi " + b(data.firstName || "there") + ",") +
+      para(`${b(data.studioName)} invited you to apply${data.jobTitle ? " for " + b(sanitizeUserText(data.jobTitle, 120)) : ""}.`),
+    ctaText: "See the job",
+    ctaUrl: data.jobUrl,
+  });
+  return sendSimpleEmail({ to: data.to, subject: `${data.studioName} invited you to apply`, html });
+}

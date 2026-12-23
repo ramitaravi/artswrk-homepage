@@ -56,6 +56,7 @@ const modules: Record<string, any> = {
       getMasterServiceTypes: queryData([{ id: 8, name: "Teacher" }]),
       browse: { useQuery: browse },
     },
+    certified: { places: queryData(undefined) },
     applicants: { myApplicants: queryData([{ id: 1, artistUserId: 44, artistFirstName: "Applied" }]) },
     bookings: { myBookings: queryData([{ id: 2, artistUserId: 45, artistFirstName: "Hired", bookingStatus: "Confirmed" }]) },
     savedArtists: {
@@ -69,6 +70,8 @@ const modules: Record<string, any> = {
   "@/components/LocationAutocompleteInput": { default: LocationInput },
   "@/pages/dashboard/ArtistProfile": { default: ArtistProfile },
   "@shared/location": { DEFAULT_RADIUS_MILES: 25, RADIUS_OPTIONS: [25, 50] },
+  "@shared/certified": { affiliationCollection: () => "schools" },
+  "@/components/certified/CertifiedUI": { CertBadges: () => null },
 };
 const compiled = ts.transpileModule(
   `${source}\nexport const testComponents = { Artists, ArtistProfileAction, ArtistCard, MyArtistsTab, FeaturedStrip, BrowseArtistsTab };`,
@@ -140,17 +143,20 @@ describe("Artists embedded navigation contracts", () => {
     }
   });
 
+  // Dec 2026 (Mandy): browsing is free for every studio. A profile opens for
+  // everyone; the locked profile offers Premium or a $40 unlock to message.
+  // What stays gated is messaging and the full profile, enforced server-side
+  // (canClientMessageArtist / getPublicProfile), not the click-through.
   it.each(["enterprise_on_demand", "enterprise_job_unlock", "client_free", undefined])(
-    "does not let Featured or browse bypass the subscription check for %s", tier => {
+    "opens the profile (not checkout) from Featured and browse for %s", tier => {
       planTier = tier;
       const open = vi.fn();
       const tree = driver(BrowseArtistsTab, { onOpenArtist: open })();
       const featured = driver(FeaturedStrip, find(tree, FeaturedStrip).props)();
       elements(featured).find(element => element.props.onClick)!.props.onClick();
       elements(tree).find(element => element.key === "42")!.props.onClick();
-      expect(upgrade).toHaveBeenCalledTimes(2);
-      expect(upgrade).toHaveBeenCalledWith({ audience: tier?.startsWith("enterprise_") ? "enterprise" : "client" });
-      expect(open).not.toHaveBeenCalled();
+      expect(upgrade).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledTimes(2);
       expect(navigate).not.toHaveBeenCalled();
     },
   );

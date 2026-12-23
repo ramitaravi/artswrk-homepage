@@ -7,6 +7,8 @@
 
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
+import { affiliationCollection, type ArtistCollection } from "@shared/certified";
+import { CertBadges } from "@/components/certified/CertifiedUI";
 import {
   Search, Users, ChevronRight, Loader2,
   Heart, ArrowRight, CalendarCheck, Lock, Sparkles, MapPin,
@@ -391,11 +393,65 @@ function FeaturedStrip({ onOpenArtist }: { onOpenArtist: (artistId: number) => v
   );
 }
 
+/**
+ * The dark callout band at the top of each Browse Artists page (final design:
+ * ink band, white text, no orange). The main page links the collections.
+ */
+function BrowseBand({ collection }: { collection?: ArtistCollection }) {
+  const { data: places } = trpc.certified.places.useQuery(undefined, { retry: false });
+  if (collection === "schools") {
+    return (
+      <section className="rounded-3xl bg-[#0e0e17] px-6 py-6 sm:px-8 mb-6 text-white">
+        <h1 className="text-[28px] leading-tight font-semibold">Schools</h1>
+        <p className="mt-1.5 text-sm text-white/70">Artists who trained at NYU, Juilliard, Pace, BoCo and more. Pick a school below.</p>
+      </section>
+    );
+  }
+  const cards = [
+    { href: "/app/certified-teachers", title: "Certified teachers", line: places?.summary ? `${Math.floor(places.summary.total / 100) * 100}+ Acrobatic Arts & Tap Roots` : "Acrobatic Arts & Tap Roots", logos: ["/certified/logo-aa.png", "/certified/tap-roots.png"] },
+    { href: "/app/schools", title: "Schools", line: "NYU, Juilliard, Pace, BoCo…", logos: [] as string[] },
+    { href: "/app/master-faculty", title: "Master faculty", line: "BDC Faculty, verified", logos: ["/certified/bdc-faculty.png"] },
+  ];
+  return (
+    <section className="rounded-3xl bg-[#0e0e17] px-6 py-6 sm:px-8 mb-6 text-white">
+      <h1 className="text-[28px] leading-tight font-semibold">Browse artists</h1>
+      <p className="mt-1.5 text-sm text-white/70">Free to browse. Invite anyone to a job.</p>
+      <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {cards.map((c) => (
+          <Link key={c.href} href={c.href} className="flex items-center gap-3 rounded-2xl bg-white text-[#111] p-4 hover:shadow-lg transition-shadow">
+            {c.logos.length > 0 && (
+              <div className="flex -space-x-2 flex-shrink-0">
+                {c.logos.map((l) => <img key={l} src={l} alt="" className="w-9 h-9 rounded-full bg-white ring-2 ring-white object-contain" />)}
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold">{c.title}</p>
+              <p className="text-xs text-gray-500 truncate">{c.line}</p>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Browse Artists › Schools. */
+export function SchoolsArtists() {
+  return (
+    <div className="p-4 md:p-6 max-w-7xl mx-auto">
+      <BrowseArtistsTab collection="schools" />
+    </div>
+  );
+}
+
 function BrowseArtistsTab({
   initialRole,
   priorityRoles,
   onOpenArtist,
+  collection,
 }: {
+  /** Browse Artists › Schools: only artists tagged with a school. */
+  collection?: ArtistCollection;
   initialRole?: string;
   /** Rendered as the first filter pills, ahead of the service-type list, so a
    *  host that cares about particular roles leads with them. These may be
@@ -428,11 +484,9 @@ function BrowseArtistsTab({
 
   const { start: startUpgrade, pending: upgradePending } = useUpgrade();
 
+  // Browsing is free (Dec 2026): every studio opens profiles. The profile
+  // itself offers Premium or a $40 unlock for this one artist to message.
   function handleArtistClick(artistId: number) {
-    if (!canConnect) {
-      startUpgrade({ audience: upgradeAudience });
-      return;
-    }
     // /app/artists/:id renders inside the client DashboardLayout, so a host
     // with its own shell hands us onOpenArtist rather than have us navigate
     // the enterprise user out of their dashboard.
@@ -442,7 +496,12 @@ function BrowseArtistsTab({
 
   const PAGE_SIZE = 48;
 
-  const { data: affiliations } = trpc.artists.getAffiliations.useQuery();
+  const { data: allAffiliations } = trpc.artists.getAffiliations.useQuery();
+  // The certification programs have their own page; on Schools only schools.
+  const affiliations = allAffiliations?.filter((a: any) => {
+    const kind = affiliationCollection(a.display);
+    return collection ? kind === collection : kind !== "certification";
+  });
   const { data: serviceTypes } = trpc.artists.getMasterServiceTypes.useQuery();
 
   const { data, isLoading } = trpc.artists.browse.useQuery({
@@ -451,6 +510,7 @@ function BrowseArtistsTab({
     search: search || undefined,
     artistType: roleFilter || undefined,
     affiliationId: affiliationFilter,
+    collection: collection && !affiliationFilter ? collection : undefined,
     locationQuery: locationFilter.query || undefined,
     locationLat: locationFilter.lat,
     locationLng: locationFilter.lng,
@@ -476,45 +536,12 @@ function BrowseArtistsTab({
         {/* Featured strip — only when no active filters */}
         {!search && !roleFilter && !affiliationFilter && !locationFilter.query && <FeaturedStrip onOpenArtist={handleArtistClick} />}
 
-        {/* Subscribe CTA — on-demand clients can browse but can't view full
-            profiles or connect with artists until they subscribe */}
-        {!canConnect && (
-          <div className="flex items-center justify-between gap-4 mb-4 px-5 py-4 rounded-2xl bg-gradient-to-r from-[#111] to-[#2a2a2a]">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center flex-shrink-0">
-                <Sparkles size={16} className="text-[#FFBC5D]" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-white">Subscribe to connect with these artists</p>
-                <p className="text-xs text-white/60">
-                  {isEnterpriseViewer
-                    ? "An Enterprise subscription unlocks full profiles, contact info, and direct messaging."
-                    : "Premium unlocks full profiles, contact info, and direct messaging."}
-                </p>
-              </div>
-            </div>
-            {/* Prices per docs/pricing-copy-source-of-truth.html: Premium
-                $65/mo or $650/yr, Enterprise Subscription $500/mo or
-                $5,000/yr. The button must name the plan the click actually
-                starts — this said "$65/mo" to everyone, which for an
-                enterprise account was both the wrong product and an eighth of
-                the real price. OG clients' 50% code still applies at
-                checkout, so this is the list price, same as everywhere else. */}
-            <button
-              onClick={() => startUpgrade({ audience: upgradeAudience })}
-              disabled={upgradePending}
-              className="flex-shrink-0 px-4 py-2 rounded-xl text-sm font-bold text-[#111] bg-white hover:bg-gray-100 transition-colors disabled:opacity-60 flex items-center gap-1.5"
-            >
-              {upgradePending && <Loader2 size={13} className="animate-spin" />}
-              Subscribe — {UPGRADE_MONTHLY_LIST_PRICE[upgradeAudience]}
-            </button>
-          </div>
-        )}
+        <BrowseBand collection={collection} />
 
         {/* Header row */}
         <div className="flex items-center justify-between mb-4">
           <p className="text-sm text-gray-500">
-            <span className="font-bold text-[#111]">{total}</span> artists on Artswrk
+            <span className="font-bold text-[#111]">{total.toLocaleString()}</span> {collection === "schools" ? "artists from top programs" : "artists on Artswrk"}
           </p>
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
             <button
@@ -587,7 +614,7 @@ function BrowseArtistsTab({
                 !affiliationFilter ? "bg-[#111] text-white border-[#111]" : "bg-white text-gray-600 border-gray-200 hover:border-gray-400"
               }`}
             >
-              All Schools
+              {collection === "schools" ? "All schools" : "All"}
             </button>
             {affiliations.map((aff: any) => {
               const active = affiliationFilter === aff.id;
@@ -712,16 +739,9 @@ function BrowseArtistsTab({
                         <span className="bg-black/75 backdrop-blur-sm text-white text-[10px] font-black px-2 py-0.5 rounded-full tracking-wide">PRO</span>
                       </div>
                     )}
-                    {!canConnect && (
-                      // A crisp chip rather than a scrim over the photo: any
-                      // blur/wash over a headshot reads as a low-quality image,
-                      // not as locked content. What's actually gated is the
-                      // click-through, so the lock is signalled, not simulated.
-                      <div className="absolute bottom-2.5 left-2.5">
-                        <span className="flex items-center gap-1 bg-white/95 backdrop-blur-sm shadow-sm text-[#111] text-[10px] font-bold px-2 py-1 rounded-full">
-                          <Lock size={10} className="flex-shrink-0" />
-                          Subscribe to connect
-                        </span>
+                    {(a as any).certifications?.length > 0 && (
+                      <div className="absolute top-2.5 left-2.5">
+                        <CertBadges items={(a as any).certifications} size={32} max={2} />
                       </div>
                     )}
                   </div>

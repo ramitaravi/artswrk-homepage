@@ -507,6 +507,55 @@ export async function createClientJobUnlockCheckoutSession(
 }
 
 /**
+ * $40 one-time unlock to message one artist (an Artswrk artist or a certified
+ * teacher who may not have joined yet). Recorded by checkoutEffects
+ * (type "artist_unlock").
+ */
+export async function createArtistUnlockCheckoutSession(
+  opts: CreateCheckoutOptions & {
+    artistUserId?: number;
+    certifiedTeacherId?: number;
+    artistName: string;
+    returnPath: string;
+  }
+): Promise<{ url: string; sessionId: string }> {
+  const stripe = getStripe();
+  const plan = STRIPE_PRODUCTS.ARTIST_UNLOCK;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const lineItem: any = plan.priceId
+    ? { price: plan.priceId, quantity: 1 }
+    : {
+        price_data: {
+          currency: plan.currency,
+          unit_amount: plan.amount,
+          product_data: { name: plan.name, description: `Message ${opts.artistName} — one-time, no subscription.` },
+        },
+        quantity: 1,
+      };
+  const back = opts.returnPath.startsWith("/app/") ? opts.returnPath : "/app/artists";
+  const sep = back.includes("?") ? "&" : "?";
+  const sessionParams: Stripe.Checkout.SessionCreateParams = {
+    mode: "payment",
+    line_items: [lineItem],
+    success_url: `${opts.origin}${back}${sep}unlock_success=1&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${opts.origin}${back}`,
+    allow_promotion_codes: true,
+    client_reference_id: opts.userId?.toString(),
+    metadata: {
+      user_id: opts.userId?.toString() ?? "",
+      artist_user_id: opts.artistUserId?.toString() ?? "",
+      certified_teacher_id: opts.certifiedTeacherId?.toString() ?? "",
+      customer_email: opts.email ?? "",
+      type: "artist_unlock",
+    },
+  };
+  if (opts.stripeCustomerId) sessionParams.customer = opts.stripeCustomerId;
+  else if (opts.email) sessionParams.customer_email = opts.email;
+  const session = await createSessionTolerantOfMode(stripe, sessionParams, opts.email ?? undefined);
+  return { url: session.url!, sessionId: session.id };
+}
+
+/**
  * Create a Stripe Checkout Session for Artswrk Premium client subscription.
  * Monthly: $65/mo  |  Annual: $650/yr
  */

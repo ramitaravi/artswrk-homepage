@@ -15,6 +15,9 @@ import DashJobs from "./pages/dashboard/DashJobs";
 import Bookings from "./pages/dashboard/Bookings";
 import Payments from "./pages/dashboard/Payments";
 import Artists from "./pages/dashboard/Artists";
+import CertifiedTeachers, { CertifiedTeacherProfile, MasterFaculty } from "./pages/dashboard/CertifiedTeachers";
+import ClaimProfile from "./pages/ClaimProfile";
+import { SchoolsArtists } from "./pages/dashboard/Artists";
 import Messages from "./pages/dashboard/Messages";
 import CompanyPage from "./pages/dashboard/CompanyPage";
 // Hidden for launch — see the redirected routes below.
@@ -208,6 +211,8 @@ function Router() {
       {/* PRO job detail — must come before /pro list route */}
       <Route path="/pro/:jobSlug" component={ProJobDetail} />
       {/* New simplified URL: /jobs/:jobSlug and /jobs/:jobSlug/apply */}
+      {/* Claim-your-profile link from the certified / BDC Faculty invite */}
+      <Route path="/claim/:token" component={ClaimProfile} />
       <Route path="/jobs/:jobSlug/apply" component={ApplyPage} />
       <Route path="/jobs/:jobSlug" component={JobDetail} />
       {/* Legacy two-segment URLs — kept for backward compat, JobDetail redirects to canonical */}
@@ -302,6 +307,19 @@ function Router() {
             <ArtistProfile />
           </DashboardLayout>
         )}
+      </Route>
+      {/* Certified teacher directory (Acrobatic Arts, Aerial Arts, Tap Roots) */}
+      <Route path="/app/certified-teachers">
+        {() => <DashRoute component={CertifiedTeachers} />}
+      </Route>
+      <Route path="/app/schools">
+        {() => <DashRoute component={SchoolsArtists} />}
+      </Route>
+      <Route path="/app/master-faculty">
+        {() => <DashRoute component={MasterFaculty} />}
+      </Route>
+      <Route path="/app/certified-teachers/:id">
+        {() => <DashRoute component={CertifiedTeacherProfile} />}
       </Route>
       <Route path="/app/company">
         {() => <DashRoute component={CompanyPage} />}
