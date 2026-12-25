@@ -520,16 +520,18 @@ export async function sendJoinAlertEmail({
   addedByAdmin?: boolean;
 }): Promise<boolean> {
   const copy = JOIN_EVENT_COPY[event];
+  // A brand-new signup hasn't picked Artist or Client yet (that happens in onboarding).
+  const roleLabel = userRole ?? (event === "signup" ? "Not chosen yet" : "unknown");
   const html = renderEmailShell({
     accent: "internal",
     headline: copy.headline,
-    preheader: name + " (" + (userRole ?? "unknown role") + ") \u2014 " + copy.subject,
+    preheader: name + " (" + roleLabel + ") \u2014 " + copy.subject,
     bodyHtml:
       para(b(name) + " " + copy.lead) +
       detailsCard([
         { label: "Name", value: name },
         { label: "Email", value: email },
-        { label: "Role", value: userRole ?? "unknown" },
+        { label: "Role", value: roleLabel },
         { label: "User ID", value: String(userId) },
         { label: "Origin", value: addedByAdmin ? "Added by an admin" : "Self signup" },
       ]),

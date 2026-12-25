@@ -3768,7 +3768,9 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           await sendJoinAlertEmail({
             name: [input.firstName, input.lastName].filter(Boolean).join(" ") || email,
             email,
-            userRole: newUser.userRole,
+            // Every signup is stored as "Client" until they pick Artist or
+            // Client in onboarding, so that placeholder would mislabel artists.
+            userRole: null,
             userId: newUser.id,
             event: "signup",
           });
@@ -3840,7 +3842,8 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
             await sendJoinAlertEmail({
               name: user.name || user.firstName || "Someone",
               email: user.email ?? "",
-              userRole: user.userRole,
+              // The role is often saved in this same request; `user` was read before it.
+              userRole: input.userRole ?? user.userRole,
               userId: user.id,
               event: "onboarded",
               addedByAdmin: !!user.addedByAdmin,
@@ -3931,7 +3934,8 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
             await sendJoinAlertEmail({
               name: user.name || user.firstName || "Someone",
               email: user.email,
-              userRole: user.userRole,
+              // The role is often saved in this same request; `user` was read before it.
+              userRole: input.userRole ?? user.userRole,
               userId: user.id,
               event: "onboarded",
               addedByAdmin: !!user.addedByAdmin,
