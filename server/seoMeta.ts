@@ -78,6 +78,12 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     image: "manus-storage/artists_8f6a0273.png",
     imageAlt: "Artswrk — Find WRK. Get Paid.",
   },
+  "/email-signup": {
+    title: "Get Artswrk News | Artswrk",
+    description: "Jobs, workshops and events for dancers, teachers and studios, by email.",
+    image: DEFAULT_META.image,
+    imageAlt: DEFAULT_META.imageAlt,
+  },
   "/browse": {
     title: "Browse Artists | Artswrk",
     description:

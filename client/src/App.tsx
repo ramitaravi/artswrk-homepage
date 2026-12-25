@@ -48,6 +48,8 @@ import Production from "./pages/Production";
 import Terms from "./pages/Terms";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import CancellationPolicy from "./pages/CancellationPolicy";
+import EmailSignup from "./pages/EmailSignup";
+import EmailSignupConfirm from "./pages/EmailSignupConfirm";
 import ClientJobDetail from "./pages/dashboard/ClientJobDetail";
 import ClientBookingDetail from "./pages/dashboard/ClientBookingDetail";
 import Settings from "./pages/dashboard/Settings";
@@ -228,6 +230,8 @@ function Router() {
       <Route path="/terms" component={Terms} />
       <Route path="/privacy-policy" component={PrivacyPolicy} />
       <Route path="/cancellation-policy" component={CancellationPolicy} />
+      <Route path="/email-signup" component={EmailSignup} />
+      <Route path="/email-signup/confirm" component={EmailSignupConfirm} />
       <Route path="/about" component={About} />
       <Route path="/browse" component={BrowseArtists} />
       <Route path="/dance-competitions" component={DanceCompetitions} />

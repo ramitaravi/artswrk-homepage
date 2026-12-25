@@ -12,6 +12,7 @@ import { runDigest, isDigestHour } from "./digest";
 import { describeMode, loadSendPolicy } from "./safety";
 import { syncBrevoSuppressions } from "./brevoSync";
 import { requireCronRequest } from "../_core/cronAuth";
+import { runConsentMaintenance } from "../emailConsent";
 
 export async function handleScheduledJobAlerts(req: Request, res: Response): Promise<void> {
   const forced = req.body?.force === true;
@@ -58,5 +59,11 @@ export async function handleScheduledBrevoSync(req: Request, res: Response): Pro
     await syncBrevoSuppressions();
   } catch (err) {
     console.error("[brevo-sync] failed:", (err as Error).message);
+  }
+  // Marketing opt-ins: retry anyone Brevo missed, record unsubscribes.
+  try {
+    await runConsentMaintenance();
+  } catch (err) {
+    console.error("[email-consent] maintenance failed:", (err as Error).message);
   }
 }

@@ -35,7 +35,7 @@ export const KNOWN_TOP_LEVEL_SEGMENTS = new Set([
   // Public marketing + auth
   "", "about", "acrobatic-arts", "browse", "cancellation-policy",
   "client-onboarding", "artist-onboarding", "dance-competitions",
-  "dance-judges", "dance-studios", "dance-teachers", "forgot-password",
+  "dance-judges", "dance-studios", "dance-teachers", "email-signup", "forgot-password",
   "join", "login", "music-schools", "music-teachers", "post-job",
   "privacy-policy", "production", "reset-password", "signup", "terms",
   // Jobs + profiles

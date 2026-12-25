@@ -60,7 +60,8 @@ async function brevoFetch<T>(
   if (status < 200 || status >= 300) {
     throw new Error(`Brevo API error ${status}: ${data}`);
   }
-  return JSON.parse(data) as T;
+  // 204 No Content (e.g. updating an existing contact) has no body to parse.
+  return (data ? JSON.parse(data) : undefined) as T;
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -210,6 +211,48 @@ export async function upsertContact(
       updateEnabled: true,
     }),
   });
+}
+
+/**
+ * Add someone who has just confirmed marketing consent to the opt-in list, and
+ * lift their block if they had one. Only call this after a confirmed opt-in:
+ * unblocking anyone else would override an unsubscribe.
+ */
+export async function addConfirmedSubscriber(opts: {
+  email: string; firstName: string; listId: number;
+}): Promise<{ wasBlocked: boolean }> {
+  // Not getContactByEmail(): it turns every failure into "no such contact",
+  // which would silently skip the unblock.
+  const existing = await brevoFetch<BrevoContact>(`/contacts/${encodeURIComponent(opts.email)}`)
+    .catch((err: Error) => {
+      if (err.message.startsWith("Brevo API error 404")) return null;
+      throw err;
+    });
+  const wasBlocked = existing?.emailBlacklisted === true;
+  await brevoFetch<void>("/contacts", {
+    method: "POST",
+    body: JSON.stringify({
+      email: opts.email,
+      attributes: { FIRSTNAME: opts.firstName },
+      listIds: [opts.listId],
+      updateEnabled: true,
+      ...(wasBlocked ? { emailBlacklisted: false } : {}),
+    }),
+  });
+  return { wasBlocked };
+}
+
+/** Lowercased addresses on a list that are blocked (unsubscribed, bounced, …). */
+export async function getBlockedListMembers(listId: number): Promise<string[]> {
+  const blocked: string[] = [];
+  const limit = 500;
+  for (let offset = 0; ; offset += limit) {
+    const { contacts = [] } = await brevoFetch<BrevoContactsResponse>(
+      `/contacts/lists/${listId}/contacts?limit=${limit}&offset=${offset}`
+    );
+    for (const c of contacts) if (c.emailBlacklisted) blocked.push(c.email.toLowerCase());
+    if (contacts.length < limit) return blocked;
+  }
 }
 
 export async function getContactEmailHistory(

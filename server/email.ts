@@ -348,6 +348,36 @@ export async function sendSimpleEmail({
   }
 }
 
+// ─── Marketing opt-in confirmation ───────────────────────────────────────────
+/**
+ * Double opt-in confirmation. The wording is what we show Brevo as proof of
+ * consent, so keep it plain and free of any promotion.
+ */
+export function renderMarketingConfirmationEmail({ firstName, confirmUrl, role }: {
+  firstName: string; confirmUrl: string; role: "artist" | "studio_or_company";
+}): string {
+  return renderEmailShell({
+    accent: role === "artist" ? "artist" : "client",
+    headline: "Confirm your Artswrk emails",
+    preheader: "One click to confirm you want marketing emails from Artswrk.",
+    bodyHtml:
+      para("Hi " + b(sanitizeUserText(firstName, 100)) + ",") +
+      para("Please confirm that you want marketing emails from Artswrk, including jobs, workshops and events."),
+    ctaText: "Yes, sign me up",
+    ctaUrl: confirmUrl,
+    footerNote: "If you didn\u2019t ask for this, ignore this email and we won\u2019t add you.",
+    // Nothing to unsubscribe from yet, and the shell's tags only resolve on
+    // sends that carry an unsubscribe group.
+    showUnsubscribe: false,
+  });
+}
+
+export async function sendMarketingConfirmationEmail(
+  { to, ...rest }: { to: string } & Parameters<typeof renderMarketingConfirmationEmail>[0],
+): Promise<boolean> {
+  return sendSimpleEmail({ to, subject: "Confirm your Artswrk emails", html: renderMarketingConfirmationEmail(rest) });
+}
+
 // ─── Artist Welcome Email ─────────────────────────────────────────────────────
 /**
  * A1 — Artist welcome. Restyled onto the shared shell; copy preserved, with the
