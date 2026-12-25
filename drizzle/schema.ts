@@ -1,6 +1,7 @@
 import {
   boolean,
   double,
+  index,
   int,
   longtext,
   mysqlEnum,
@@ -1950,3 +1951,42 @@ export const appSettings = mysqlTable("app_settings", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 export type AppSetting = typeof appSettings.$inferSelect;
+
+/**
+ * Proof of marketing email consent (double opt-in) — migration 0063.
+ *
+ * Append-only: one row per sign-up, so a repeat sign-up never overwrites the
+ * earlier record. `confirmedAt` is the only thing that means consent; a row
+ * without it is a form nobody confirmed and must never be emailed marketing.
+ */
+export const emailMarketingConsents = mysqlTable("email_marketing_consents", {
+  id: int("id").autoincrement().primaryKey(),
+  /** Always lowercased. */
+  email: varchar("email", { length: 320 }).notNull(),
+  firstName: varchar("firstName", { length: 100 }).notNull(),
+  role: mysqlEnum("role", ["artist", "studio_or_company"]).notNull(),
+  /** The exact checkbox wording this person ticked. */
+  consentText: varchar("consentText", { length: 512 }).notNull(),
+  sourcePage: varchar("sourcePage", { length: 255 }).notNull(),
+  ipAddress: varchar("ipAddress", { length: 64 }),
+  userAgent: varchar("userAgent", { length: 512 }),
+  /** SHA-256 of the emailed token. The token itself is never stored. */
+  tokenHash: varchar("tokenHash", { length: 64 }).notNull(),
+  tokenExpiresAt: timestamp("tokenExpiresAt"),
+  confirmationSentAt: timestamp("confirmationSentAt"),
+  confirmedAt: timestamp("confirmedAt"),
+  confirmedIpAddress: varchar("confirmedIpAddress", { length: 64 }),
+  confirmedUserAgent: varchar("confirmedUserAgent", { length: 512 }),
+  /** Null on a confirmed row = still owed to Brevo; the nightly job retries. */
+  brevoSyncedAt: timestamp("brevoSyncedAt"),
+  /** Set when they were blocklisted in Brevo and confirming lifted it. */
+  brevoUnblockedAt: timestamp("brevoUnblockedAt"),
+  brevoLastError: varchar("brevoLastError", { length: 512 }),
+  unsubscribedAt: timestamp("unsubscribedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (t) => ({
+  token: uniqueIndex("email_marketing_consents_token").on(t.tokenHash),
+  emailIdx: index("email_marketing_consents_email").on(t.email, t.createdAt),
+  ipIdx: index("email_marketing_consents_ip").on(t.ipAddress, t.createdAt),
+}));
+export type EmailMarketingConsent = typeof emailMarketingConsents.$inferSelect;

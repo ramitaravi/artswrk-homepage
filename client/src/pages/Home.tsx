@@ -805,6 +805,7 @@ function Footer() {
   const legal = [
     { label: "Terms", href: "/terms" },
     { label: "Privacy", href: "/privacy-policy" },
+    { label: "Get emails", href: "/email-signup" },
     { label: "Contact", href: "mailto:contact@artswrk.com" },
   ];
 

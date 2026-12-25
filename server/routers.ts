@@ -50,6 +50,7 @@ import { sdk } from "./_core/sdk";
 import { ENV } from "./_core/env";
 import { z } from "zod";
 import { leadsRouter } from "./routers/leads";
+import { emailConsentRouter } from "./routers/emailConsent";
 import { buildLocationColumns, buildLocationColumnsNoCountry, resolveJobLocation, resolvePremiumJobLocation, locationInputSchema } from "./location";
 import { applyCheckoutSessionCompleted } from "./checkoutEffects";
 
@@ -444,6 +445,7 @@ export const appRouter = router({
   artistProfile: artistProfileRouter,
   bubble: bubbleRouter,
   leads: leadsRouter,
+  emailConsent: emailConsentRouter,
 
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
