@@ -194,6 +194,7 @@ export default function Join() {
         lastName:  lastName.trim(),
         email:     email.trim().toLowerCase(),
         password,
+        role:      isArtist ? "Artist" : "Client",
       });
       if (isArtist) {
         // Mark account as Artist role immediately so the dashboard routes correctly
