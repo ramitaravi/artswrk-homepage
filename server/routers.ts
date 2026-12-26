@@ -4,6 +4,7 @@ import {
   isEnterpriseAccount,
   visibleProJobApplyFields,
 } from "../shared/enterprise";
+import { visibleProJob } from "@shared/artistFeed";
 import bcrypt from "bcryptjs";
 import { APP_URL, SUPPORT_EMAIL } from "./emailTemplates";
 import { canCancel, canEditField, canMarkPaid, cancellationNotice, hasOpenInvoice, isParty, type ActorRole, canProposeRate, canRespondToProposal, canWithdrawProposal, hasOpenProposal, proposalSummary } from "@shared/bookingEdits";
@@ -4820,14 +4821,11 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
       .input(z.object({ limit: z.number().min(1).max(100).default(20), offset: z.number().min(0).default(0) }))
       .query(async ({ input, ctx }) => {
         const jobs = await getArtistProJobsFeed(input.limit, input.offset);
-        // PRO job details (company, budget, full description) are enterprise-paid
-        // content — only show them to a logged-in PRO artist. Everyone else gets
-        // the same teaser treatment individual PRO job pages already use
-        // ("Company hidden · Join to see").
+        // Signed-in artists see the brand; pay and description stay PRO-only,
+        // and logged-out visitors see neither (see visibleProJob).
         const viewer = ctx.user ? await getUserById(ctx.user.id) : null;
         const isPro = !!(viewer as any)?.artswrkPro;
-        if (isPro) return jobs;
-        return jobs.map(j => ({ ...j, company: null, logo: null, budget: null, description: null, locked: true }));
+        return jobs.map(j => visibleProJob(j, { signedIn: !!ctx.user, isPro }));
       }),
     /** Get PRO job applications for the logged-in artist */
     getProApplications: protectedProcedure

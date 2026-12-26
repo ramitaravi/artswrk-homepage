@@ -53,6 +53,8 @@ import { trpc } from "@/lib/trpc";
 import { useUpgrade } from "@/lib/useUpgrade";
 import { formatLocation, getJobTitle } from "@/lib/utils";
 import { toProJobUrl } from "./ProJobDetail";
+import BrandLogo from "@/components/BrandLogo";
+import { competitionTopUp, spreadByCompany } from "@shared/artistFeed";
 import { processingFeeFor, bookingMoney } from "@shared/bookingRates";
 
 // ─── Placeholder data (to be replaced with real API data) ─────────────────────
@@ -93,30 +95,6 @@ function StudioAvatar({ name, logo, size = "md" }: { name: string; logo?: string
 
   return (
     <div className={`${sizeClass} rounded-full flex-shrink-0 flex items-center justify-center font-semibold text-white artist-grad-bg`}>
-      {initials}
-    </div>
-  );
-}
-
-// ─── Square Avatar (for /jobs-style cards) ────────────────────────────────────
-
-function SquareAvatar({ name, logo }: { name: string; logo?: string | null }) {
-  const [imgError, setImgError] = useState(false);
-  const initials = name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
-
-  if (logo && !imgError) {
-    return (
-      <img
-        src={logo.startsWith("//") ? `https:${logo}` : logo}
-        alt={name}
-        className="flex-shrink-0 w-11 h-11 rounded-xl object-cover border border-gray-100"
-        onError={() => setImgError(true)}
-      />
-    );
-  }
-
-  return (
-    <div className="flex-shrink-0 w-11 h-11 rounded-xl flex items-center justify-center font-semibold text-white text-sm artist-grad-bg">
       {initials}
     </div>
   );
@@ -187,13 +165,19 @@ function DashboardTab({ user }: { user: any }) {
     { limit: 20, offset: 0, local: true },
     { enabled: true }
   );
-  const { data: proJobs, isLoading: proLoading } = trpc.artistDashboard.getProJobsFeed.useQuery({ limit: 10, offset: 0 });
+  const { data: proJobs, isLoading: proLoading } = trpc.artistDashboard.getProJobsFeed.useQuery({ limit: 100, offset: 0 });
   const { data: myApplications } = trpc.jobs.myApplications.useQuery({ limit: 100 });
   const appliedJobIds = new Set((myApplications as any[] ?? []).map((a: any) => a.jobId).filter(Boolean));
   const { data: proApplications } = trpc.artistDashboard.getProApplications.useQuery();
   const appliedProJobIds = new Set((proApplications as any[] ?? []).map((a: any) => a.premiumJobId).filter(Boolean));
 
   const nearbyJobs = jobsFeed ?? [];
+  // One job per brand first, so the row isn't five dates from one company.
+  const featuredProJobs = spreadByCompany(proJobs ?? []).slice(0, 10);
+  // Few or no local jobs: top the feed up with dance competitions.
+  const competitionJobs = feedLoading
+    ? []
+    : competitionTopUp(proJobs ?? [], nearbyJobs.length, new Set(featuredProJobs.map((j) => j.id)));
 
   return (
     <div className="flex flex-col lg:flex-row gap-6 items-start">
@@ -425,38 +409,37 @@ function DashboardTab({ user }: { user: any }) {
             </div>
           ) : (
             <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1" style={{ scrollbarWidth: "none" }}>
-              {proJobs.map((job: any) => {
+              {featuredProJobs.map((job: any) => {
                 const isApplied = appliedProJobIds.has(job.id);
                 const title = job.serviceType || job.title || "Job";
-                const company = job.companyName || job.company || "";
+                const company = job.company || "";
                 const location = job.workFromAnywhere ? "Work From Anywhere" : (formatLocation(job.location) ?? "Work From Anywhere");
                 return (
-                  <div key={job.id} className="flex-shrink-0 w-52 bg-white rounded-2xl border border-gray-100 p-4 flex flex-col justify-between relative">
-                    {/* PRO badge */}
-                    <span className="absolute top-3 right-3 flex items-center gap-0.5 text-[10px] font-semibold text-[#ec008c] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-full">
+                  <div key={job.id} className="flex-shrink-0 w-56 bg-white rounded-2xl border border-gray-100 overflow-hidden flex flex-col relative">
+                    <span className="absolute top-2 right-2 z-10 flex items-center gap-0.5 text-[10px] font-semibold text-[#ec008c] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-full">
                       <Star size={9} className="fill-[#ec008c] text-[#ec008c]" /> PRO
                     </span>
-                    <div>
-                      {/* Blurred avatar for non-PRO */}
-                      <div className={!isPro ? "blur-[2px] pointer-events-none" : ""}>
-                        <StudioAvatar name={company || title} logo={job.logo} size="sm" />
+                    {/* The brand leads the card */}
+                    <BrandLogo name={company || title} logo={job.logo} className="w-full h-28 text-2xl border-0 border-b" imgClassName="p-3" />
+                    <div className="p-4 flex flex-col flex-1 justify-between">
+                      <div>
+                        {company && <p className="text-sm font-semibold text-[#111] truncate">{company}</p>}
+                        <p className="text-xs text-gray-600 mt-0.5 line-clamp-2 leading-snug">{title}</p>
+                        <p className="text-xs text-gray-400 flex items-center gap-1 mt-1">
+                          <MapPin size={9} /> {location}
+                        </p>
                       </div>
-                      <p className="text-sm font-semibold text-[#111] mt-2 line-clamp-2 leading-tight pr-10">{title}</p>
-                      <p className="text-xs text-gray-500 mt-0.5 truncate">{company}</p>
-                      <p className="text-xs text-gray-400 flex items-center gap-1 mt-1">
-                        <MapPin size={9} /> {location}
-                      </p>
+                      <a
+                        href={toProJobUrl({ id: job.id, company: job.company || null, serviceType: job.serviceType || null })}
+                        className={`mt-3 w-full text-xs font-semibold px-3 py-2 rounded-lg flex items-center justify-center gap-1 transition-opacity ${
+                          isApplied
+                            ? "text-green-700 bg-green-50 border border-green-200 hover:bg-green-100"
+                            : "text-white bg-[#111] hover:opacity-80"
+                        }`}
+                      >
+                        {isApplied ? "View Application →" : <>Apply <ArrowRight size={11} /></>}
+                      </a>
                     </div>
-                    <a
-                      href={toProJobUrl({ id: job.id, company: job.companyName || job.company || null, serviceType: job.serviceType || null })}
-                      className={`mt-3 w-full text-xs font-semibold px-3 py-2 rounded-lg flex items-center justify-center gap-1 transition-opacity ${
-                        isApplied
-                          ? "text-green-700 bg-green-50 border border-green-200 hover:bg-green-100"
-                          : "text-white bg-[#111] hover:opacity-80"
-                      }`}
-                    >
-                      {isApplied ? "View Application →" : <>Apply <ArrowRight size={11} /></>}
-                    </a>
                   </div>
                 );
               })}
@@ -472,11 +455,11 @@ function DashboardTab({ user }: { user: any }) {
           </div>
 
           <div className="space-y-2">
-            {feedLoading ? (
+            {feedLoading || (!nearbyJobs.length && proLoading) ? (
               <div className="p-8 text-center bg-white rounded-2xl border border-gray-100">
                 <div className="w-6 h-6 border-2 border-gray-200 border-t-[#ec008c] rounded-full animate-spin mx-auto" />
               </div>
-            ) : !nearbyJobs.length ? (
+            ) : !nearbyJobs.length ? competitionJobs.length > 0 ? null : (
               <div className="p-6 text-center bg-white rounded-2xl border border-dashed border-gray-200">
                 <p className="text-sm text-gray-500">No jobs near you match your services right now.</p>
                 <a href="/app/jobs" className="mt-1 inline-block text-sm font-semibold text-[#ec008c] hover:underline">Browse all jobs</a>
@@ -491,12 +474,12 @@ function DashboardTab({ user }: { user: any }) {
               const isApplied = appliedJobIds.has(job.id);
               return (
                 <div key={job.id} className="flex items-start gap-3 p-4 rounded-xl border border-gray-100 bg-white hover:border-gray-200 hover:shadow-sm transition-all duration-150">
-                  <SquareAvatar name={studio} logo={job.clientLogo} />
+                  <BrandLogo name={studio} logo={job.clientLogo} imgClassName="" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2 mb-1">
                       <div className="min-w-0">
                         <h3 className="font-semibold text-[#111] text-sm leading-tight truncate">{getJobTitle(job.title, job.description, studio)}</h3>
-                        <p className="text-xs text-gray-500 truncate">{studio}</p>
+                        <p className="text-xs font-semibold text-gray-700 truncate mt-0.5">{studio}</p>
                       </div>
                       <a
                         href={jobDetailUrl}
@@ -521,6 +504,49 @@ function DashboardTab({ user }: { user: any }) {
                 </div>
               );
             })}
+
+            {competitionJobs.length > 0 && (
+              <>
+                <div className={nearbyJobs.length ? "pt-4 pb-1" : "pb-1"}>
+                  <h3 className="text-sm font-semibold text-[#111]">Dance competitions hiring now</h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {nearbyJobs.length ? "Only a few jobs near you right now." : "No jobs near you right now."} These brands are hiring beyond your area.
+                  </p>
+                </div>
+                {competitionJobs.map((job: any) => {
+                  const company = job.company || "Dance Competition";
+                  const isApplied = appliedProJobIds.has(job.id);
+                  const location = job.workFromAnywhere ? null : formatLocation(job.location);
+                  return (
+                    <a
+                      key={`pro-${job.id}`}
+                      href={toProJobUrl({ id: job.id, company: job.company ?? null, serviceType: job.serviceType ?? null })}
+                      className="flex items-center gap-3 p-4 rounded-xl border border-pink-100 bg-white hover:border-pink-200 hover:shadow-sm transition-all duration-150"
+                    >
+                      <BrandLogo name={company} logo={job.logo} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-[#111] truncate">{company}</p>
+                        <p className="text-xs text-gray-600 line-clamp-2 mt-0.5">{job.serviceType || "Open Position"}</p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-gray-400">
+                          <span className="flex items-center gap-0.5 text-[10px] font-semibold text-[#ec008c] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-full">
+                            <Star size={9} className="fill-[#ec008c] text-[#ec008c]" /> PRO
+                          </span>
+                          {location && <span className="flex items-center gap-1"><MapPin size={10} />{location}</span>}
+                          {job.budget && <span className="font-medium text-gray-600">{job.budget}</span>}
+                        </div>
+                      </div>
+                      <span
+                        className={`flex-shrink-0 px-3 py-1 rounded-full text-xs font-semibold ${
+                          isApplied ? "text-green-700 bg-green-50 border border-green-200" : "text-white bg-[#111]"
+                        }`}
+                      >
+                        {isApplied ? "Applied" : "Apply →"}
+                      </span>
+                    </a>
+                  );
+                })}
+              </>
+            )}
           </div>
         </div>
       </div>
