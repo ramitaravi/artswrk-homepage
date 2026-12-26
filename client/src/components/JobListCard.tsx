@@ -13,6 +13,7 @@ export default function JobListCard({
   avatarFallbackText,
   avatarGradient = "artist",
   avatarBlurred = false,
+  avatarFit = "cover",
   borderVariant = "default",
   topBadge,
   title,
@@ -31,6 +32,8 @@ export default function JobListCard({
   avatarGradient?: "artist" | "client";
   /** Blur the avatar (used for locked/un-unlocked PRO jobs). */
   avatarBlurred?: boolean;
+  /** "contain" shows a company logo whole instead of cropping it. */
+  avatarFit?: "cover" | "contain";
   /** "pro" gives the card a pink-tinted border instead of the standard grey one. */
   borderVariant?: "default" | "pro";
   /** Small badge row above the title, e.g. "PRO Job", "Priority Listing". */
@@ -57,12 +60,12 @@ export default function JobListCard({
         className={`flex items-start gap-4 p-5 rounded-2xl border ${borderClass} bg-white hover:shadow-sm transition-all duration-150 cursor-pointer`}
       >
         {/* Avatar */}
-        <div className="flex-shrink-0 w-12 h-12 rounded-xl overflow-hidden bg-gray-100 flex items-center justify-center">
+        <div className="flex-shrink-0 w-14 h-14 rounded-xl overflow-hidden border border-gray-100 bg-white flex items-center justify-center">
           {avatarUrl ? (
             <img
               src={avatarUrl}
               alt={avatarFallbackText}
-              className={`w-full h-full object-cover ${avatarBlurred ? "blur-md scale-125" : ""}`}
+              className={`w-full h-full ${avatarFit === "contain" ? "object-contain p-1" : "object-cover"} ${avatarBlurred ? "blur-md scale-125" : ""}`}
               onError={(e) => {
                 const el = e.currentTarget;
                 el.style.display = "none";
@@ -85,7 +88,7 @@ export default function JobListCard({
           <div className="flex items-start justify-between gap-3 mb-1">
             <div className="min-w-0">
               <h3 className="font-bold text-[#111] text-base leading-tight truncate">{title}</h3>
-              {subtitle && <p className="text-sm text-gray-500 truncate mt-0.5">{subtitle}</p>}
+              {subtitle && <p className="text-sm font-semibold text-gray-700 truncate mt-0.5">{subtitle}</p>}
             </div>
             <div className="flex-shrink-0">{cta}</div>
           </div>

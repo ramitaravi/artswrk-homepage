@@ -484,16 +484,16 @@ export default function ProJobDetail() {
 
           {/* Company row */}
           <div className="flex items-center gap-3 mb-5">
-            {isAuthenticated && isPro ? (
+            {isAuthenticated && (isPro || j.company) ? (
               <>
-                <div className="w-9 h-9 rounded-full overflow-hidden bg-gray-100 flex items-center justify-center flex-shrink-0">
+                <div className="w-14 h-14 rounded-xl overflow-hidden border border-gray-100 bg-white flex items-center justify-center flex-shrink-0">
                   {j.logo ? (
-                    <img src={j.logo} alt={company} className="w-full h-full object-cover" />
+                    <img src={j.logo} alt={company} className="w-full h-full object-contain p-1" />
                   ) : (
                     <span className="text-sm font-black text-gray-500">{company[0]?.toUpperCase()}</span>
                   )}
                 </div>
-                <span className="text-sm font-semibold text-gray-600">{company}</span>
+                <span className="text-base font-semibold text-[#111]">{company}</span>
               </>
             ) : isAuthenticated ? (
               <>

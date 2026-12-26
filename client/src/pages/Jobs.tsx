@@ -337,7 +337,8 @@ function ProJobCard({
   // Every state is a single clickable card → the job detail page. The unlock/
   // apply CTA is a visual pill only — actually unlocking PRO always happens
   // on the detail page, never straight from the list.
-  const showCompany = isAuthenticated && isPro;
+  // Signed-in artists see who is hiring; pay and applying stay PRO-only.
+  const showCompany = isAuthenticated && !!job.company;
 
   return (
     <JobListCard
@@ -346,6 +347,7 @@ function ProJobCard({
       avatarUrl={job.logo}
       avatarFallbackText={showCompany ? (job.company ?? job.title) : job.title}
       avatarBlurred={!showCompany}
+      avatarFit="contain"
       title={job.title}
       subtitle={showCompany ? job.company : null}
       location={job.location}
