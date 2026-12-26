@@ -3743,13 +3743,15 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
         lastName: z.string().min(1),
         email: z.string().email(),
         password: passwordSchema,
+        /** Picked on the signup page before the account is created. */
+        role: z.enum(["Artist", "Client"]).optional(),
       }))
       .mutation(async ({ input, ctx }) => {
         const email = input.email.toLowerCase().trim();
         const passwordHash = await bcrypt.hash(input.password, SALT_ROUNDS);
         let newUser: { id: number; openId: string; userRole: string };
         try {
-          newUser = await createNewUser({ email, firstName: input.firstName, lastName: input.lastName, passwordHash });
+          newUser = await createNewUser({ email, firstName: input.firstName, lastName: input.lastName, passwordHash, userRole: input.role });
         } catch (err: any) {
           if (err.message === "EMAIL_TAKEN") {
             throw new Error("An account with this email already exists.");
@@ -3768,7 +3770,9 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
           await sendJoinAlertEmail({
             name: [input.firstName, input.lastName].filter(Boolean).join(" ") || email,
             email,
-            userRole: newUser.userRole,
+            // The real role when the signup page sent it; otherwise the account
+            // only has the "Client" placeholder, which would mislabel artists.
+            userRole: input.role ?? null,
             userId: newUser.id,
             event: "signup",
           });
@@ -3840,7 +3844,8 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
             await sendJoinAlertEmail({
               name: user.name || user.firstName || "Someone",
               email: user.email ?? "",
-              userRole: user.userRole,
+              // The role is often saved in this same request; `user` was read before it.
+              userRole: input.userRole ?? user.userRole,
               userId: user.id,
               event: "onboarded",
               addedByAdmin: !!user.addedByAdmin,
@@ -3931,7 +3936,8 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
             await sendJoinAlertEmail({
               name: user.name || user.firstName || "Someone",
               email: user.email,
-              userRole: user.userRole,
+              // The role is often saved in this same request; `user` was read before it.
+              userRole: input.userRole ?? user.userRole,
               userId: user.id,
               event: "onboarded",
               addedByAdmin: !!user.addedByAdmin,

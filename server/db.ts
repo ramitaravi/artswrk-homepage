@@ -2088,6 +2088,8 @@ export async function createNewUser(input: {
   lastName: string;
   passwordHash: string;
   clientCompanyName?: string;
+  /** The role picked on the signup page. Falls back to Client when unknown. */
+  userRole?: "Artist" | "Client";
 }): Promise<{ id: number; openId: string; userRole: string }> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -2108,7 +2110,7 @@ export async function createNewUser(input: {
     name,
     passwordHash: input.passwordHash,
     passwordIsTemporary: false,
-    userRole: NEW_USER_ROLE,
+    userRole: input.userRole ?? NEW_USER_ROLE,
     userSignedUp: true,
     onboardingStep: 1,
     lastSignedIn: new Date(),
@@ -2118,7 +2120,7 @@ export async function createNewUser(input: {
   // Returned, not just written: the signup alert read `newUser.userRole` off
   // this result and got undefined every time, so every self-signup was
   // reported to support as "unknown role" while the row itself was fine.
-  return { id: newId, openId, userRole: NEW_USER_ROLE };
+  return { id: newId, openId, userRole: input.userRole ?? NEW_USER_ROLE };
 }
 
 /**

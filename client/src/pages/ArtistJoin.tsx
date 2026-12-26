@@ -85,6 +85,7 @@ export default function ArtistJoin() {
         lastName: lastName.trim(),
         email: email.trim().toLowerCase(),
         password,
+        role: "Artist",
       });
       // Mark as Individual artist
       await updateOnboardingMutation.mutateAsync({
