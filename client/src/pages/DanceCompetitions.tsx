@@ -1,3 +1,4 @@
+import Footer from "@/components/Footer";
 import { useState, useEffect, useRef } from "react";
 import { ChevronDown, ArrowRight, Check, X } from "lucide-react";
 import Navbar from "@/components/Navbar";
@@ -705,6 +706,7 @@ export default function DanceCompetitions() {
           }
         }
       `}</style>
+      <Footer />
     </div>
   );
 }

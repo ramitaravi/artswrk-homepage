@@ -24,6 +24,8 @@ interface StudioJobWizardProps {
   subheading?: string;
   /** e.g. "Dance Studio", "Acrobatic Arts Studio", "Music School" */
   businessType?: string;
+  /** Drop the wizard's own card chrome when it already sits inside a card. */
+  bare?: boolean;
   /** Override the company/studio field label */
   companyFieldLabel?: string;
 }
@@ -39,6 +41,7 @@ export function StudioJobWizard({
   heading = "Post a Job in Minutes",
   subheading = "Describe what you need — we'll build your listing and send it to 6,000+ artists.",
   businessType = "Studio",
+  bare = false,
   companyFieldLabel,
 }: StudioJobWizardProps) {
   const [step, setStep] = useState<FlowStep>("input");
@@ -182,7 +185,7 @@ export function StudioJobWizard({
         </div>
       )}
 
-      <div className="bg-white rounded-3xl border border-orange-100 shadow-sm p-8">
+      <div className={bare ? "" : "bg-white rounded-3xl border border-orange-100 shadow-sm p-8"}>
 
         {/* ── Step 1: Email + Job Description ───────────────────────── */}
         {step === "input" && (

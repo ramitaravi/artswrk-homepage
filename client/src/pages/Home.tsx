@@ -11,6 +11,7 @@
  * portraits are still the design's placeholders — no assets supplied yet.
  */
 
+import Footer from "@/components/Footer";
 import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -796,42 +797,6 @@ function CTABanner() {
         </div>
       </div>
     </section>
-  );
-}
-
-// ─── Footer ───────────────────────────────────────────────────────────────────
-
-function Footer() {
-  const legal = [
-    { label: "Terms", href: "/terms" },
-    { label: "Privacy", href: "/privacy-policy" },
-    { label: "Contact", href: "mailto:contact@artswrk.com" },
-  ];
-
-  return (
-    <footer style={{ borderTop: "1px solid rgba(14,14,23,0.08)" }}>
-      <div
-        className={`${SECTION} flex flex-wrap items-center justify-between gap-6`}
-        style={{ padding: "40px clamp(20px,4vw,32px) 20px" }}
-      >
-        <img src="/manus-storage/artswrk-orange-source_39ee837b.png" alt="Artswrk" className="h-8 w-auto object-contain" />
-      </div>
-      <div
-        className={`${SECTION} flex flex-wrap items-center justify-between gap-5`}
-        style={{ padding: "16px clamp(20px,4vw,32px) 44px", borderTop: "1px solid rgba(14,14,23,0.06)" }}
-      >
-        <div className="text-[13px]" style={{ color: FAINT }}>
-          © {new Date().getFullYear()} Artswrk Inc. All rights reserved.
-        </div>
-        <div className="flex gap-[22px] text-[13px]">
-          {legal.map((l) => (
-            <a key={l.label} href={l.href} style={{ color: MUTED }}>
-              {l.label}
-            </a>
-          ))}
-        </div>
-      </div>
-    </footer>
   );
 }
 

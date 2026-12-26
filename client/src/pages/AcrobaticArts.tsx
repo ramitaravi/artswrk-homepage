@@ -1,8 +1,10 @@
+import Footer from "@/components/Footer";
 import { StudioJobWizard } from "@/components/StudioJobWizard";
 
 export default function AcrobaticArts() {
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row font-[Poppins,sans-serif]">
+    <div className="font-[Poppins,sans-serif]">
+    <div className="min-h-screen flex flex-col lg:flex-row">
 
       {/* ── Left panel: brand image ── */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-[#111] items-end justify-start p-12 overflow-hidden flex-shrink-0">
@@ -65,6 +67,8 @@ export default function AcrobaticArts() {
           <a href="/login" className="text-[#F25722] font-semibold hover:underline">Sign in</a>
         </p>
       </div>
+    </div>
+      <Footer />
     </div>
   );
 }
