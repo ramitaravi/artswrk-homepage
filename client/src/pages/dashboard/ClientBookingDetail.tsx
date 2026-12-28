@@ -8,13 +8,10 @@ import BookingSelfServe, { BookingHistory } from "@/components/BookingSelfServe"
 import { useParams, useLocation, Link } from "wouter";
 import {
   ArrowLeft, Calendar, MapPin, Clock, CheckCircle, AlertCircle, CreditCard,
-  Loader2, MessageCircle, Send, ExternalLink, Star, Briefcase,
+  Loader2, MessageCircle, ExternalLink, Star, Briefcase,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import MessageArtistDialog from "@/components/MessageArtistDialog";
 
 // Booking times are stored as the wall-clock everyone agreed on, held in UTC —
 // they are not instants to re-localize, so read and format them in UTC. Same
@@ -72,61 +69,6 @@ const PAYMENT_STATUS_CONFIG: Record<PaymentStatus, { label: string; className: s
   Paid: { label: "Paid", className: "text-green-600 bg-green-50" },
   Unpaid: { label: "Unpaid", className: "text-amber-600 bg-amber-50" },
 };
-
-// ─── Message Artist Modal ───────────────────────────────────────────────────
-
-function MessageArtistModal({ artistUserId, artistName, onClose }: { artistUserId: number; artistName: string; onClose: () => void }) {
-  const [, navigate] = useLocation();
-  const [text, setText] = useState("");
-  const [sent, setSent] = useState(false);
-
-  const startConversation = trpc.messages.startConversation.useMutation({
-    onSuccess: ({ conversationId }) => {
-      setSent(true);
-      setTimeout(() => {
-        onClose();
-        navigate(`/app/messages?conversationId=${conversationId}`);
-      }, 1400);
-    },
-    onError: (e) => toast.error(e.message || "Failed to send message"),
-  });
-
-  if (sent) {
-    return (
-      <div className="flex flex-col items-center py-8 gap-4">
-        <div className="w-14 h-14 rounded-full bg-green-50 flex items-center justify-center">
-          <CheckCircle size={28} className="text-green-500" />
-        </div>
-        <p className="font-bold text-[#111] text-lg">Message sent!</p>
-        <p className="text-sm text-gray-500 text-center">Opening your thread with {artistName}…</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <Textarea
-        placeholder={`Hi ${artistName}, quick question about this booking…`}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        className="min-h-[120px] resize-none text-sm"
-        autoFocus
-      />
-      <div className="flex items-center justify-between gap-3">
-        <Button variant="outline" onClick={onClose} size="sm">Cancel</Button>
-        <Button
-          onClick={() => startConversation.mutate({ artistUserId, initialMessage: text })}
-          disabled={!text.trim() || startConversation.isPending}
-          className="bg-[#111] hover:bg-gray-800 text-white gap-2"
-          size="sm"
-        >
-          {startConversation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-          Send Message
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 // ─── Main Page ───────────────────────────────────────────────────────────────
 
@@ -210,12 +152,12 @@ export default function ClientBookingDetail() {
   return (
     <div className="p-4 md:p-6 max-w-3xl mx-auto">
       {msgOpen && (
-        <Dialog open onOpenChange={(o) => !o && setMsgOpen(false)}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader><DialogTitle>Message {artistName}</DialogTitle></DialogHeader>
-            <MessageArtistModal artistUserId={b.artistUserId} artistName={artistName} onClose={() => setMsgOpen(false)} />
-          </DialogContent>
-        </Dialog>
+        <MessageArtistDialog
+          artistUserId={b.artistUserId}
+          artistName={artistName}
+          placeholder={`Hi ${artistName}, quick question about this booking…`}
+          onClose={() => setMsgOpen(false)}
+        />
       )}
 
       <button onClick={() => navigate("/app/bookings")} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#111] transition-colors mb-4">

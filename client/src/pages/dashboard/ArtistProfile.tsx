@@ -17,6 +17,7 @@ import { trpc } from "@/lib/trpc";
 import { useUpgrade, audienceForPlanTier, UPGRADE_MONTHLY_LIST_PRICE } from "@/lib/useUpgrade";
 import { formatLocation } from "@/lib/utils";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { MessageArtistButton } from "@/components/MessageArtistDialog";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -609,11 +610,13 @@ export default function ArtistProfile({
             {/* Message button — locked unless the client subscribes or already
                 has a thread with this artist (same rule the server enforces). */}
             {canMessage ? (
-              <Link href="/app/messages">
-                <button className="w-full py-3 rounded-xl bg-[#111] text-white text-sm font-bold hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
-                  <MessageSquare size={14} /> Message
-                </button>
-              </Link>
+              <MessageArtistButton
+                artistUserId={artistId}
+                artistName={displayName}
+                className="w-full py-3 rounded-xl bg-[#111] text-white text-sm font-bold hover:bg-gray-800 transition-colors flex items-center justify-center gap-2"
+              >
+                <MessageSquare size={14} /> Message
+              </MessageArtistButton>
             ) : (
               <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2">
                 <button

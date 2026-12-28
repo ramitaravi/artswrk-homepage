@@ -14,6 +14,7 @@ import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { formatLocation, normalizeInstagram } from "@/lib/utils";
 import Navbar from "@/components/Navbar";
+import { MessageArtistButton } from "@/components/MessageArtistDialog";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -480,11 +481,13 @@ export default function ArtistProfile() {
                   </a>
                 ) : user ? (
                   canMessage ? (
-                    <a href="/app/messages">
-                      <button className="w-full py-3 rounded-xl bg-[#ec008c] text-white text-sm font-bold hover:bg-[#c40075] transition-colors flex items-center justify-center gap-2 mt-1">
-                        <MessageCircle size={15} /> Contact
-                      </button>
-                    </a>
+                    <MessageArtistButton
+                      artistUserId={p.id}
+                      artistName={displayName}
+                      className="w-full py-3 rounded-xl bg-[#ec008c] text-white text-sm font-bold hover:bg-[#c40075] transition-colors flex items-center justify-center gap-2 mt-1"
+                    >
+                      <MessageCircle size={15} /> Contact
+                    </MessageArtistButton>
                   ) : (
                     // Locked for free/on-demand clients with no existing thread —
                     // same rule the server enforces on send.

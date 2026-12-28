@@ -9,7 +9,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import {
   Search, Users, ChevronRight, Loader2,
-  Heart, ArrowRight, CalendarCheck, Lock, Sparkles, MapPin,
+  Heart, ArrowRight, CalendarCheck, Lock, Sparkles, MapPin, MessageSquare,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PremiumGate } from "@/components/PremiumGate";
@@ -19,6 +19,7 @@ import { formatLocation } from "@/lib/utils";
 import { useAuth } from "@/_core/hooks/useAuth";
 import LocationAutocompleteInput from "@/components/LocationAutocompleteInput";
 import ArtistProfile from "@/pages/dashboard/ArtistProfile";
+import { MessageArtistButton } from "@/components/MessageArtistDialog";
 import { DEFAULT_RADIUS_MILES, RADIUS_OPTIONS } from "@shared/location";
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
@@ -413,7 +414,10 @@ function BrowseArtistsTab({
   const [page, setPage] = useState(0);
   // Location is its own filter rather than part of the free-text search: only a
   // real Places selection carries the coordinates a radius search needs.
-  const [locationFilter, setLocationFilter] = useState<{ query: string; lat?: number; lng?: number }>({ query: "" });
+  // null until they touch the field: a studio starts on artists near itself,
+  // since those are the ones it can hire. Competitions (embedded in the
+  // Enterprise shell) staff events all over, so they start everywhere.
+  const [chosenLocation, setLocationFilter] = useState<{ query: string; lat?: number; lng?: number } | null>(null);
   const [radiusMiles, setRadiusMiles] = useState<number>(DEFAULT_RADIUS_MILES);
   const [, navigate] = useLocation();
 
@@ -425,6 +429,13 @@ function BrowseArtistsTab({
   // wrong product, so the gate offers the enterprise subscription instead.
   const upgradeAudience = audienceForPlanTier(planTier);
   const isEnterpriseViewer = upgradeAudience === "enterprise";
+  const { data: homeLocation, isLoading: homeLocationLoading } = trpc.artists.myBrowseLocation.useQuery(
+    undefined,
+    { enabled: !isEnterpriseViewer },
+  );
+  const locationFilter: { query: string; lat?: number; lng?: number } =
+    chosenLocation ?? (isEnterpriseViewer ? null : homeLocation) ?? { query: "" };
+  const awaitingLocation = homeLocationLoading && !chosenLocation;
 
   const { start: startUpgrade, pending: upgradePending } = useUpgrade();
 
@@ -445,7 +456,7 @@ function BrowseArtistsTab({
   const { data: affiliations } = trpc.artists.getAffiliations.useQuery();
   const { data: serviceTypes } = trpc.artists.getMasterServiceTypes.useQuery();
 
-  const { data, isLoading } = trpc.artists.browse.useQuery({
+  const { data, isLoading: browseLoading } = trpc.artists.browse.useQuery({
     limit: PAGE_SIZE,
     offset: page * PAGE_SIZE,
     search: search || undefined,
@@ -455,7 +466,8 @@ function BrowseArtistsTab({
     locationLat: locationFilter.lat,
     locationLng: locationFilter.lng,
     radiusMiles: locationFilter.lat ? radiusMiles : undefined,
-  });
+  }, { enabled: !awaitingLocation });
+  const isLoading = browseLoading || awaitingLocation;
 
   const artists = data?.artists ?? [];
   const total = data?.total ?? 0;
@@ -672,7 +684,7 @@ function BrowseArtistsTab({
           <div className="flex flex-col items-center justify-center py-20 text-gray-400">
             <Users size={40} className="mb-3 opacity-30" />
             <p className="text-sm font-medium">No artists found</p>
-            <button onClick={() => { handleSearch(""); handleRole(""); handleAffiliation(undefined); }} className="mt-2 text-xs text-[#F25722] font-semibold hover:opacity-70">
+            <button onClick={() => { handleSearch(""); handleRole(""); handleAffiliation(undefined); handleLocation({ formatted: "" }); }} className="mt-2 text-xs text-[#F25722] font-semibold hover:opacity-70">
               Clear filters
             </button>
           </div>
@@ -733,6 +745,16 @@ function BrowseArtistsTab({
                         {primaryType}
                       </span>
                     )}
+                    {canConnect && (
+                      <MessageArtistButton
+                        artistUserId={a.id}
+                        artistName={displayName}
+                        stayOnPage
+                        className="mt-3 w-full py-2 flex items-center justify-center gap-1.5 rounded-xl bg-[#111] text-white text-xs font-bold hover:bg-gray-800 transition-colors"
+                      >
+                        <MessageSquare size={14} /> Message
+                      </MessageArtistButton>
+                    )}
                   </div>
                 </div>
               );
@@ -779,7 +801,17 @@ function BrowseArtistsTab({
                     </span>
                   )}
                   {canConnect ? (
-                    <ChevronRight size={14} className="text-gray-300 group-hover:text-gray-500 flex-shrink-0 transition-colors" />
+                    <>
+                      <MessageArtistButton
+                        artistUserId={a.id}
+                        artistName={displayName}
+                        stayOnPage
+                        className="flex-shrink-0 px-3 py-2 flex items-center justify-center gap-1.5 rounded-xl bg-[#111] text-white text-xs font-bold hover:bg-gray-800 transition-colors"
+                      >
+                        <MessageSquare size={14} /> Message
+                      </MessageArtistButton>
+                      <ChevronRight size={14} className="text-gray-300 group-hover:text-gray-500 flex-shrink-0 transition-colors" />
+                    </>
                   ) : (
                     <span className="flex-shrink-0 flex items-center gap-1 text-[11px] font-bold text-gray-400 group-hover:text-[#ec008c] transition-colors">
                       <Lock size={11} /> Subscribe

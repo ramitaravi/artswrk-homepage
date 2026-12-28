@@ -16,6 +16,7 @@ type Component = (props?: any) => Element;
 let hookFrame: { values: any[]; cursor: number } | undefined;
 let planTier: string | undefined;
 let query = "";
+let homeLocation: any;
 const navigate = vi.fn();
 const upgrade = vi.fn();
 const toggleSave = vi.fn();
@@ -27,6 +28,7 @@ const Link = () => null;
 const PremiumGate = () => null;
 const ArtistProfile = () => null;
 const LocationInput = () => null;
+const MessageArtistButton = () => null;
 const modules: Record<string, any> = {
   react: {
     useState: (initial: any) => {
@@ -55,6 +57,7 @@ const modules: Record<string, any> = {
       getAffiliations: queryData([{ id: 7, display: "School" }]),
       getMasterServiceTypes: queryData([{ id: 8, name: "Teacher" }]),
       browse: { useQuery: browse },
+      myBrowseLocation: { useQuery: () => ({ data: homeLocation, isLoading: false }) },
     },
     applicants: { myApplicants: queryData([{ id: 1, artistUserId: 44, artistFirstName: "Applied" }]) },
     bookings: { myBookings: queryData([{ id: 2, artistUserId: 45, artistFirstName: "Hired", bookingStatus: "Confirmed" }]) },
@@ -67,6 +70,7 @@ const modules: Record<string, any> = {
   "@/lib/utils": { formatLocation: (value: string) => value },
   "@/_core/hooks/useAuth": { useAuth: () => ({ user: { planTier } }) },
   "@/components/LocationAutocompleteInput": { default: LocationInput },
+  "@/components/MessageArtistDialog": { MessageArtistButton },
   "@/pages/dashboard/ArtistProfile": { default: ArtistProfile },
   "@shared/location": { DEFAULT_RADIUS_MILES: 25, RADIUS_OPTIONS: [25, 50] },
 };
@@ -123,6 +127,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   planTier = "enterprise_subscription";
   query = "";
+  homeLocation = undefined;
 });
 
 describe("Artists embedded navigation contracts", () => {
@@ -231,7 +236,7 @@ describe("Artists embedded navigation contracts", () => {
     expect(browse).toHaveBeenLastCalledWith({
       limit: 48, offset: 48, search: "Alex", artistType: "Teacher", affiliationId: 7,
       locationQuery: "New York", locationLat: 40.7, locationLng: -74, radiusMiles: 50,
-    });
+    }, { enabled: true });
     expect(elements(tree).find(element => element.props.title === "List view")!.props.className).toContain("bg-white");
   });
 
@@ -242,5 +247,34 @@ describe("Artists embedded navigation contracts", () => {
     expect(find(tree, PremiumGate)).toBeDefined();
     button(tree, "Browse Artists").props.onClick();
     expect(navigate).toHaveBeenCalledWith("/app/artists");
+  });
+
+  it("starts a studio on artists near it, and lets it clear or change that", () => {
+    planTier = "client_premium";
+    homeLocation = { query: "Friendswood, TX", lat: 29.5, lng: -95.2 };
+    const render = driver(BrowseArtistsTab);
+    expect(find(render(), LocationInput).props.value).toBe("Friendswood, TX");
+    expect(browse).toHaveBeenLastCalledWith(
+      expect.objectContaining({ locationQuery: "Friendswood, TX", locationLat: 29.5, locationLng: -95.2 }),
+      { enabled: true },
+    );
+    find(render(), LocationInput).props.onChange({ formatted: "" });
+    render();
+    expect(browse).toHaveBeenLastCalledWith(expect.objectContaining({ locationLat: undefined }), { enabled: true });
+  });
+
+  it("starts enterprise accounts everywhere", () => {
+    homeLocation = { query: "Friendswood, TX", lat: 29.5, lng: -95.2 };
+    expect(find(driver(BrowseArtistsTab)(), LocationInput).props.value).toBe("");
+  });
+
+  it.each(["Grid view", "List view"])("offers Message on every artist in %s, only to subscribers", view => {
+    planTier = "client_premium";
+    const render = driver(BrowseArtistsTab);
+    elements(render()).find(element => element.props.title === view)!.props.onClick();
+    expect(find(render(), MessageArtistButton).props).toMatchObject({ artistUserId: 42, stayOnPage: true });
+    planTier = "client_on_demand";
+    const locked = driver(BrowseArtistsTab)();
+    expect(elements(locked).some(element => element.type === MessageArtistButton)).toBe(false);
   });
 });

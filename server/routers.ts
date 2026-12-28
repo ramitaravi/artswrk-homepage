@@ -438,6 +438,20 @@ async function submitInvoiceForBooking(
   return { success: true, paymentPageUrl, invoicePaymentToken };
 }
 
+/** A stored location row as a Browse Artists filter, or null without coordinates. */
+function toBrowseLocation(row: {
+  address?: string | null; locationCity?: string | null; locationState?: string | null;
+  locationLat?: string | null; locationLng?: string | null;
+}) {
+  const lat = parseFloat(row.locationLat ?? "");
+  const lng = parseFloat(row.locationLng ?? "");
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const query = row.locationCity
+    ? [row.locationCity, row.locationState].filter(Boolean).join(", ")
+    : row.address ?? "";
+  return query ? { query, lat, lng } : null;
+}
+
 export const appRouter = router({
   system: systemRouter,
   acquisition: acquisitionRouter,
@@ -3005,7 +3019,7 @@ export const appRouter = router({
                   recipientFirstName: recipient.firstName || recipient.name?.split(" ")[0] || "there",
                   senderName,
                   messagePreview: input.content,
-                  dashboardUrl: `${appUrl}/app/messages`,
+                  dashboardUrl: `${appUrl}/app/messages?conversationId=${input.conversationId}`,
                 }).catch((err) => console.error("[Messages] Email send failed:", err.message));
               }
             }
@@ -3063,7 +3077,7 @@ export const appRouter = router({
               recipientFirstName: recipient.firstName || recipient.name?.split(" ")[0] || "there",
               senderName,
               messagePreview: input.initialMessage,
-              dashboardUrl: `${appUrl}/app/messages`,
+              dashboardUrl: `${appUrl}/app/messages?conversationId=${convo.id}`,
             }).catch((err) => console.error("[Messages] Email send failed:", err.message));
           }
         }
@@ -3181,6 +3195,20 @@ export const appRouter = router({
           radiusMiles: input.radiusMiles,
         });
       }),
+
+    /** Where Browse Artists starts for this client: their own saved location,
+     *  else their company's. Null when neither has real coordinates. */
+    myBrowseLocation: protectedProcedure.query(async ({ ctx }) => {
+      const user = await getUserByOpenId(ctx.user.openId);
+      if (!user) return null;
+      const own = toBrowseLocation({ ...user, address: user.location });
+      if (own) return own;
+      for (const c of await getClientCompaniesByUserId(user.id)) {
+        const loc = toBrowseLocation({ ...c, address: c.locationAddress });
+        if (loc) return loc;
+      }
+      return null;
+    }),
 
     getAffiliations: publicProcedure.query(async () => {
       return getAllAffiliations();
@@ -4787,7 +4815,7 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
               recipientFirstName: artist.firstName ?? "there",
               senderName,
               messagePreview: input.message,
-              dashboardUrl: `${process.env.VITE_APP_URL ?? "https://artswrk.com"}/app/messages`,
+              dashboardUrl: `${process.env.VITE_APP_URL ?? "https://artswrk.com"}/app/messages?conversationId=${conversation.id}`,
             });
           } catch (e) {
             console.error("[enterprise.messageArtist] Email send failed (non-fatal):", e);
@@ -5819,7 +5847,7 @@ ${serviceTypeNames.map((n) => `  · ${n}`).join("\n")}`,
               recipientFirstName: applicant.artistFirstName ?? "there",
               senderName: (user as any).clientCompanyName ?? user.name ?? "Artswrk Client",
               messagePreview: input.message,
-              dashboardUrl: `${process.env.VITE_APP_URL ?? "https://artswrk.com"}/app/messages`,
+              dashboardUrl: `${process.env.VITE_APP_URL ?? "https://artswrk.com"}/app/messages?conversationId=${conversation.id}`,
             });
           } catch (e) {
             console.error("[messageApplicant] Email send failed (non-fatal):", e);
