@@ -489,7 +489,7 @@ export default function Messages() {
                   </>
                 ) : (
                   <>
-                    <p className="text-xs mb-4">Hire an artist to start a conversation.</p>
+                    <p className="text-xs mb-4">Open an artist's profile and tap Message to start a conversation.</p>
                     <Link href="/app/artists" className="px-4 py-2 rounded-full text-xs font-bold text-white bg-[#111] hover:opacity-80 transition-opacity">
                       Browse artists →
                     </Link>

@@ -73,6 +73,8 @@ describe("clientJobs.messageApplicant email", () => {
       recipientFirstName: "Jordan",
       senderName: "Sample Dance Studio",
       messagePreview: "Are you free Wednesday?",
+      // The email has to open this thread, not just the inbox.
+      dashboardUrl: expect.stringContaining("/app/messages?conversationId=7"),
     }));
     expect(email.sendSimpleEmail).not.toHaveBeenCalled();
   });

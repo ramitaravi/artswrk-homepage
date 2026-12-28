@@ -1441,6 +1441,28 @@ export async function getPaymentStatsByClientId(clientUserId: number) {
 
 // ── Conversation + Message queries ────────────────────────────────────────────
 
+/** Who sent the latest message in each conversation. One scan for the whole
+ *  batch: messages.conversationId has no index, so a subquery per row is slow. */
+async function lastSenders(conversationIds: number[]): Promise<Map<number, number | null>> {
+  const last = new Map<number, number | null>();
+  const db = await getDb();
+  if (!db || conversationIds.length === 0) return last;
+  const rows = await db
+    .select({ conversationId: messages.conversationId, senderUserId: messages.senderUserId })
+    .from(messages)
+    .where(inArray(messages.conversationId, conversationIds))
+    .orderBy(sql`COALESCE(${messages.bubbleCreatedAt}, ${messages.createdAt})`, messages.id);
+  for (const r of rows) if (r.conversationId !== null) last.set(r.conversationId, r.senderUserId);
+  return last;
+}
+
+/** unreadCount as this participant should see it: a conversation where they
+ *  sent last is unread for the other person, not for them. */
+async function withOwnUnread<T extends { id: number; unreadCount: number | null }>(rows: T[], userId: number): Promise<T[]> {
+  const last = await lastSenders(rows.filter((r) => (r.unreadCount ?? 0) > 0).map((r) => r.id));
+  return rows.map((r) => (last.get(r.id) === userId ? { ...r, unreadCount: 0 } : r));
+}
+
 /**
  * Get all conversations for a client, joined with artist info.
  * Ordered by last message date descending.
@@ -1453,7 +1475,7 @@ export async function getConversationsByClientId(
   const db = await getDb();
   if (!db) return [];
 
-  return db
+  const rows = await db
     .select({
       id: conversations.id,
       bubbleId: conversations.bubbleId,
@@ -1481,6 +1503,7 @@ export async function getConversationsByClientId(
     .orderBy(desc(conversations.lastMessageDate))
     .limit(limit)
     .offset(offset);
+  return withOwnUnread(rows, clientUserId);
 }
 
 /**
@@ -1498,7 +1521,7 @@ export async function getConversationsByArtistId(
 
   const clientUser = users;
 
-  return db
+  const rows = await db
     .select({
       id: conversations.id,
       bubbleId: conversations.bubbleId,
@@ -1527,6 +1550,7 @@ export async function getConversationsByArtistId(
     .orderBy(desc(conversations.lastMessageDate))
     .limit(limit)
     .offset(offset);
+  return withOwnUnread(rows, artistUserId);
 }
 
 /**
@@ -1576,13 +1600,13 @@ export async function getMessageStatsByClientId(clientUserId: number) {
   const db = await getDb();
   if (!db) return { totalConversations: 0, totalMessages: 0, unreadMessages: 0 };
 
-  const convoResult = await db
-    .select({
-      totalConversations: sql<number>`COUNT(*)`,
-      unreadMessages: sql<number>`SUM(COALESCE(unreadCount, 0))`,
-    })
-    .from(conversations)
-    .where(eq(conversations.clientUserId, clientUserId));
+  const convos = await withOwnUnread(
+    await db
+      .select({ id: conversations.id, unreadCount: conversations.unreadCount })
+      .from(conversations)
+      .where(eq(conversations.clientUserId, clientUserId)),
+    clientUserId,
+  );
 
   const msgResult = await db
     .select({ totalMessages: sql<number>`COUNT(*)` })
@@ -1591,9 +1615,9 @@ export async function getMessageStatsByClientId(clientUserId: number) {
     .where(eq(conversations.clientUserId, clientUserId));
 
   return {
-    totalConversations: Number(convoResult[0]?.totalConversations ?? 0),
+    totalConversations: convos.length,
     totalMessages: Number(msgResult[0]?.totalMessages ?? 0),
-    unreadMessages: Number(convoResult[0]?.unreadMessages ?? 0),
+    unreadMessages: convos.reduce((n, c) => n + (c.unreadCount ?? 0), 0),
   };
 }
 
@@ -1604,13 +1628,13 @@ export async function getMessageStatsByArtistId(artistUserId: number) {
   const db = await getDb();
   if (!db) return { totalConversations: 0, totalMessages: 0, unreadMessages: 0 };
 
-  const convoResult = await db
-    .select({
-      totalConversations: sql<number>`COUNT(*)`,
-      unreadMessages: sql<number>`SUM(COALESCE(unreadCount, 0))`,
-    })
-    .from(conversations)
-    .where(eq(conversations.artistUserId, artistUserId));
+  const convos = await withOwnUnread(
+    await db
+      .select({ id: conversations.id, unreadCount: conversations.unreadCount })
+      .from(conversations)
+      .where(eq(conversations.artistUserId, artistUserId)),
+    artistUserId,
+  );
 
   const msgResult = await db
     .select({ totalMessages: sql<number>`COUNT(*)` })
@@ -1619,9 +1643,9 @@ export async function getMessageStatsByArtistId(artistUserId: number) {
     .where(eq(conversations.artistUserId, artistUserId));
 
   return {
-    totalConversations: Number(convoResult[0]?.totalConversations ?? 0),
+    totalConversations: convos.length,
     totalMessages: Number(msgResult[0]?.totalMessages ?? 0),
-    unreadMessages: Number(convoResult[0]?.unreadMessages ?? 0),
+    unreadMessages: convos.reduce((n, c) => n + (c.unreadCount ?? 0), 0),
   };
 }
 
@@ -1651,6 +1675,10 @@ export async function markConversationAsRead(conversationId: number, userId: num
     .limit(1);
 
   if (rows.length === 0) return; // not a participant — ignore
+
+  // Your own message sitting unread is the other person's unread, not yours:
+  // opening the thread you just sent must not clear their badge.
+  if ((await lastSenders([conversationId])).get(conversationId) === userId) return;
 
   await db
     .update(conversations)
@@ -4739,6 +4767,9 @@ export async function sendMessageToConversation({
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
+  // unreadCount belongs to whoever didn't send last. A second message in a row
+  // adds to it; a reply starts a fresh count for the other side.
+  const sameSender = (await lastSenders([conversationId])).get(conversationId) === senderUserId;
   const result = await db.insert(messages).values({
     conversationId,
     senderUserId,
@@ -4749,7 +4780,7 @@ export async function sendMessageToConversation({
   // Update conversation timestamp + unreadCount
   await db
     .update(conversations)
-    .set({ lastMessageDate: new Date(), unreadCount: sql`unreadCount + 1` })
+    .set({ lastMessageDate: new Date(), unreadCount: sameSender ? sql`COALESCE(unreadCount, 0) + 1` : 1 })
     .where(eq(conversations.id, conversationId));
   const newMsg = await db.select().from(messages).where(eq(messages.id, newId)).limit(1);
   return newMsg[0];

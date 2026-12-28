@@ -30,6 +30,7 @@ vi.mock("drizzle-orm/mysql2", () => ({
         where: (cond: { kind: string; value?: unknown }) => ({
           // Lookups by id only find the freshly inserted row; lookups by
           // client+artist find nothing, so the insertId path must work on its own.
+          orderBy: async () => [],
           limit: async () =>
             cond.kind === "eq" && cond.value === INSERTED_ID ? [{ id: INSERTED_ID }] : [],
         }),
