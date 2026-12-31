@@ -6,6 +6,7 @@
  * - Apply form inline at bottom of content (scrolled to on click)
  * - Sticky bottom bar always visible
  */
+import Footer from "@/components/Footer";
 import { externalApplyTarget, followUpApplyLink } from "@/lib/proJobApply";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Link, useParams, useLocation } from "wouter";
@@ -782,6 +783,7 @@ export default function ProJobDetail() {
           </button>
         )}
       </div>
+      {!isAuthenticated && <Footer />}
     </div>
   );
 }

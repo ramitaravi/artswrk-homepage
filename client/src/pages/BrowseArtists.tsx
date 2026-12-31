@@ -4,6 +4,7 @@
  * Mirrors the /app/artists Browse tab layout with a sign-up CTA.
  */
 
+import Footer from "@/components/Footer";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Search, MapPin, Users, Loader2, ChevronRight, Sparkles, Star } from "lucide-react";
@@ -576,6 +577,7 @@ export default function BrowseArtists() {
           </div>
         )}
       </div>
+      <Footer />
     </div>
   );
 }
